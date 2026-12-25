@@ -1,0 +1,44 @@
+# Sounds we may use in our own copy but not publish (see CREDITS.md). The mod runs without them, those moments are silent.
+/sounds/epidemic/
+/sounds/link/
+/sounds/library/
+/policecommand/art/sound/policecommand_fx/*.ogg
+/policecommand/art/sound/beamforspeed/*.ogg
+!/policecommand/art/sound/beamforspeed/count_*.ogg
+!/policecommand/art/sound/beamforspeed/detector_*.ogg
+!/policecommand/art/sound/beamforspeed/event_new.ogg
+!/policecommand/art/sound/beamforspeed/laser_blip.ogg
+!/policecommand/art/sound/beamforspeed/patrol_blip.ogg
+!/policecommand/art/sound/beamforspeed/refuel_*.ogg
+
+# Made from the files of the game: build your own with dev_tests/make_roads.py, make_world.py and make_things.py
+/dev_tests/roads_*.lua
+/dev_tests/world_east.lua
+/dev_tests/world_runh.lua
+/dev_tests/world_snowy.lua
+/dev_tests/things_east.lua
+/dev_tests/tuning_cars.lua
+
+# The long recordings of the voices: only the finished clips are published
+/voice_lines/takes/
+/voice_lines/clean/
+*.log
+
+# What tests and tools leave behind
+/dev_tests/out/
+/dev_tests/vfs/
+__pycache__/
+*.pyc
+_edge_*/
+node_modules/
+*.tmp
+*.bak
+
+# Private settings
+.claude/
+.env
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store

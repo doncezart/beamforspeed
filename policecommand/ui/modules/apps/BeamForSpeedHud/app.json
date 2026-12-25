@@ -1,0 +1,15 @@
+{
+  "domElement": "<beam-for-speed-hud></beam-for-speed-hud>",
+  "name": "Beam for Speed display",
+  "types": ["ui.apps.categories.gameplay"],
+  "description": "Money, jobs, the garage menu and what you can do here. It comes up by itself in Beam for Speed, so you only need this app if it does not.",
+  "css": { "left": "0px", "top": "0px", "width": "100%", "height": "100%" },
+  "author": "Police Command",
+  "version": "1.0",
+  "directive": "beamForSpeedHud",
+  "vue": true,
+  "category": "Gameplay",
+  "preserveAspectRatio": false,
+  "isAuxiliary": false,
+  "interactive": "no"
+}

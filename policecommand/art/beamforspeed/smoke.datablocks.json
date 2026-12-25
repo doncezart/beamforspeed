@@ -1,0 +1,77 @@
+{
+  "beamforspeed_smoke": {
+    "name": "beamforspeed_smoke",
+    "class": "ParticleData",
+    "persistentId": "6d0c1a52-93f4-4c0e-9a75-2b7d3f5e7301",
+    "animTexName": "art/shapes/particles/particle_smoke_soft_02.dds",
+    "textureName": "art/shapes/particles/particle_smoke_soft_02.dds",
+    "colors": [
+      [
+        0.95,
+        0.96,
+        0.97,
+        0
+      ],
+      [
+        0.95,
+        0.96,
+        0.97,
+        0.9
+      ],
+      [
+        0.95,
+        0.96,
+        0.97,
+        0.7
+      ],
+      [
+        0.95,
+        0.96,
+        0.97,
+        0
+      ]
+    ],
+    "times": [
+      0,
+      0.05,
+      0.65,
+      1
+    ],
+    "sizes": [
+      1.6,
+      5,
+      8.5,
+      11
+    ],
+    "dragCoefficient": 3,
+    "gravityCoefficient": -0.015,
+    "inheritedVelFactor": 1,
+    "lifetimeMS": 8000,
+    "lifetimeVarianceMS": 1200,
+    "spinInitialMax": 360,
+    "spinRandomMax": 400,
+    "spinRandomMin": -400,
+    "spinSpeed": 0.04,
+    "useInvAlpha": true
+  },
+  "BNGP_7301": {
+    "name": "BNGP_7301",
+    "class": "ParticleEmitterData",
+    "persistentId": "b1f7e0c4-5a86-4d3b-8c19-7e40a9d27301",
+    "alignDirection": [
+      0,
+      0,
+      0
+    ],
+    "blendStyle": "NORMAL",
+    "ejectionOffset": 1.45,
+    "ejectionPeriodMS": 1,
+    "particles": "beamforspeed_smoke",
+    "phiVariance": 0,
+    "reverseOrder": true,
+    "softParticles": "1",
+    "thetaMax": 180,
+    "thetaMin": 180,
+    "velocityVariance": 1
+  }
+}

@@ -1,0 +1,91 @@
+{
+  "beamforspeed_post": {
+    "name": "beamforspeed_post",
+    "mapTo": "beamforspeed_post",
+    "class": "Material",
+    "persistentId": "4b703f2e-81a7-5084-b21d-ffd0e25049fc",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.09,
+          0.1,
+          0.12,
+          1
+        ],
+        "roughnessFactor": 0.55,
+        "metallicFactor": 0
+      },
+      {},
+      {},
+      {}
+    ],
+    "castShadows": true,
+    "version": 1.5
+  },
+  "beamforspeed_beam": {
+    "name": "beamforspeed_beam",
+    "mapTo": "beamforspeed_beam",
+    "class": "Material",
+    "persistentId": "639c93ec-da12-5d91-9318-702169d5f7fa",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "roughnessFactor": 0.55,
+        "metallicFactor": 0,
+        "baseColorMap": "/art/beamforspeed/finish.color.png",
+        "emissive": true,
+        "emissiveFactor": [
+          1,
+          1,
+          1
+        ],
+        "emissiveMap": "/art/beamforspeed/finish.color.png",
+        "emissiveIntensityNits": 0.55,
+        "emissiveIgnoreExposure": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "castShadows": true,
+    "version": 1.5
+  },
+  "beamforspeed_sign": {
+    "name": "beamforspeed_sign",
+    "mapTo": "beamforspeed_sign",
+    "class": "Material",
+    "persistentId": "b1230af2-6f25-5fa7-b79e-9e5a38cdc630",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          1,
+          1,
+          1,
+          1
+        ],
+        "roughnessFactor": 0.55,
+        "metallicFactor": 0,
+        "baseColorMap": "/art/beamforspeed/finishsign.color.png",
+        "emissive": true,
+        "emissiveFactor": [
+          1,
+          1,
+          1
+        ],
+        "emissiveMap": "/art/beamforspeed/finishsign.color.png",
+        "emissiveIntensityNits": 0.8,
+        "emissiveIgnoreExposure": true
+      },
+      {},
+      {},
+      {}
+    ],
+    "castShadows": true,
+    "version": 1.5
+  }
+}

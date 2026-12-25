@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>running</title>
+<body style="margin:0;height:100vh;background:#222">
+<!-- Tests ui/ui-vue/mods/beamforspeed/index.js against a stand-in for the game's bridge. Run: node dev_tests/bfs_shots.mjs <folder> 1280x720 entry -->
+<script type="importmap">{"imports": {
+  "@/bridge": "data:text/javascript,export const useBridge=()=>window.BRIDGE",
+  "/ui/modules/apps/BeamForSpeedStyle/style.js": "../policecommand/ui/modules/apps/BeamForSpeedStyle/style.js",
+  "/ui/modules/apps/BeamForSpeedHud/hud.js": "../policecommand/ui/modules/apps/BeamForSpeedHud/hud.js",
+  "/ui/modules/apps/BeamForSpeedHud/result.js": "../policecommand/ui/modules/apps/BeamForSpeedHud/result.js",
+  "/ui/modules/apps/BeamForSpeedHud/loading.js": "../policecommand/ui/modules/apps/BeamForSpeedHud/loading.js"
+}}</script>
+<script type="module">
+const result = [], check = (ok, text) => result.push((ok ? "  ok    " : "  FAIL  ") + text), later = ms => new Promise(r => setTimeout(r, ms))
+const heard = {}, lua = [], said = []
+window.BRIDGE = { events: { emit(n, d) { said.push([n, d]) }, on(n, f) { (heard[n] ||= new Set()).add(f) }, off(n, f) { heard[n]?.delete(f) } }, units: { speed: v => ({ val: v, unit: "mph" }) }, api: { engineLua(c) { lua.push(c) } } }
+const send = (n, d) => { for (const f of [...(heard[n] || [])]) f(d) }
+const box = () => document.querySelector("body > div > div"), seen = () => !!box() && box().style.display === "block"
+const state = o => ({ on: true, money: 100, nitro: 1, full: 1, key: "t", arrows: {}, fade: 0, ...o })
+try {
+  const mod = await import("../policecommand/ui/ui-vue/mods/beamforspeed/index.js")
+  mod.onLoad(); mod.onLoad(); await later(150)
+  check(document.querySelectorAll("body > div").length === 3 && !seen() && !lua.length, "loaded twice: one display, one black sheet and one place for the loading screen, invisible")
+  check(getComputedStyle(document.body.firstElementChild).pointerEvents === "none", "never catches the mouse")
+  const from = performance.now(); send("BeamForSpeedHud", state()); while (!seen() && performance.now() - from < 2000) await later(10)
+  result.push("        shown after " + Math.round(performance.now() - from) + " ms")
+  check(seen() && lua.at(-1)?.includes("hudShown(true)"), "the mode starts: shown, and the game is told")
+  send("BeamForSpeedHud", state({ arrows: { 1: { kind: "fuel", dist: 900, angle: 1 } }, prompt: "Hold {key} to refuel, $42", can: true, progress: 0.5, fade: 1 })); await later(500)
+  check([...document.body.children].find(e => e.style.zIndex === "11900")?.style.opacity === "1", "the garage makes it black")
+  send("UiAppsRouteUpdate", { shown: false }); await later(150)
+  check(!seen(), "a menu opens: gone")
+  send("UiAppsRouteUpdate", { shown: true }); await later(150)
+  check(seen(), "the menu closes: back")
+  // the page after a chase
+  const page = () => document.querySelector(".bfsr"), up = () => page().classList.contains("on") && getComputedStyle(page()).visibility === "visible"
+  const RES = { on: true, how: "escaped", title: "YOU GOT AWAY", money: 4860, key: "t", rows: { 1: { name: "Time", value: "11:48" }, 2: { name: "Damage to police", value: "$184,300", note: "New record" } }, groups: { 1: { name: "Driving", rows: { 1: { name: "Time", value: "11:48" }, 2: { name: "Distance", value: "24.6 km" } } }, 2: { name: "Empty", rows: {} } }, best: {} }
+  const chasing = { on: true, st: "pursuit", me: {} }
+  check(!up(), "no result page before there is a result")
+  send("PoliceChaseHud", chasing); send("PoliceChaseHud", { on: false, how: "escaped" }); send("BeamForSpeedResult", RES); await later(1500)
+  check(up() && said.at(-1)?.[0] === "BeamForSpeedResultShown" && said.at(-1)[1] === true, "a result: the page is there and the big display is told")
+  const words = page().innerText.replace(/\s+/g, " ")
+  check(/\+ ?\$ ?4 ?, ?8 ?6 ?0/.test(words) && (words.match(/11:48/g) || []).length === 1 && /new record/i.test(words) && words.includes("24.6 km"), "the money, a record, and nothing said twice")
+  const offs = [] // in the middle of every kind of screen
+  for (const [w, h] of [[1920, 1080], [3440, 1440], [5120, 1440], [2560, 1600], [1280, 1024], [1280, 720]]) for (const how of ["escaped", "busted", "fined", "race"]) {
+    const d = document.createElement("div"); d.style.cssText = `position:fixed;left:0;top:0;width:${w}px;height:${h}px`; document.body.append(d)
+    const p = window.BeamForSpeedResult.create(d, {}); p.feed({ ...RES, how }); offs.push(Math.max(...p.info().off.map(Math.abs))); p.destroy(); d.remove()
+  }
+  check(Math.max(...offs) <= 0.6, "all four pages in the middle of six screen shapes, off by at most " + Math.max(...offs).toFixed(2) + " px")
+  check(getComputedStyle(page()).pointerEvents === "none", "it does not catch the mouse")
+  send("UiAppsRouteUpdate", { shown: false }); await later(500); const hid = !up(); send("UiAppsRouteUpdate", { shown: true }); await later(200)
+  check(hid && up(), "away while a menu is open, back after it")
+  send("BeamForSpeedResult", { on: false }); await later(500); check(!up() && said.at(-1)[1] === false, "the key: gone")
+  send("BeamForSpeedResult", RES); await later(200); send("PoliceChaseHud", { on: true, idle: true }); await later(100); const stays = up(); send("PoliceChaseHud", chasing); await later(500)
+  check(stays && !up(), "the drive goes on: it stays. The next chase begins: gone"); send("PoliceChaseHud", { on: false, how: "stopped" })
+  for (const v of [{}, [], 0, "x", { 1: null }, [null], [{}]]) for (const k of ["how", "title", "money", "rows", "groups", "best", "key"]) send("BeamForSpeedResult", { ...RES, [k]: v })
+  send("BeamForSpeedResult", { on: false }); check(true, "rubbish in it does no harm")
+  // the loading screen
+  const load = () => document.querySelector(".bfsl"), covers = () => { const s = getComputedStyle(load()), b = load().getBoundingClientRect(); return s.visibility === "visible" && s.opacity === "1" && b.width === innerWidth && b.height === innerHeight }
+  const LOAD = o => ({ on: true, n: 1, title: "Building the city", part: 0.25, text: "Traffic: 3 of 12", steps: { 1: { text: "Roads", state: "done" }, 2: { text: "Traffic", state: "now" } }, tip: "Tip", ...o })
+  send("BeamForSpeedLoading", LOAD({ n: 7 })); check(lua.at(-1)?.includes("beamforspeed_loading.heard(7)"), "loading: the page answers at once"); await later(300)
+  check(covers() && getComputedStyle(load()).pointerEvents === "auto" && document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest(".bfsl"), "it covers everything, the mouse too")
+  check(load().innerText.includes("3 of 12") && load().querySelectorAll(".bfsl-step.done").length === 1, "what is made now, and what is done")
+  for (const v of [{}, [], null, "x", -4, 1e9, [null]]) for (const k of ["title", "part", "text", "steps", "tip", "image"]) send("BeamForSpeedLoading", LOAD({ [k]: v })); check(covers(), "rubbish in it does no harm")
+  send("BeamForSpeedLoading", { on: false }); await later(900); check(getComputedStyle(load()).visibility === "hidden" && getComputedStyle(load()).pointerEvents === "none", "away: gone, and the mouse goes through")
+  const quick = document.createElement("div"); quick.style.cssText = "position:fixed;inset:0"; document.body.append(quick)
+  const alone = window.BeamForSpeedLoading.create(quick, { lost: 300 }); alone.feed(LOAD()); await later(600); check(!alone.info().on, "no more messages: it goes by itself"); alone.destroy(); quick.remove()
+  send("BeamForSpeedLoading", LOAD()); send("BeamForSpeedHud", { on: false }); await later(150)
+  check(!seen() && lua.at(-1)?.includes("hudShown(false)"), "the mode ends: gone, and the game is told")
+  send("BeamForSpeedHud", state()); await later(100); mod.onUnload()
+  check(!document.querySelector("body > div") && Object.values(heard).every(s => !s.size), "unloaded in the middle: nothing left behind")
+} catch (e) { check(false, String(e && e.stack || e)) }
+window.RESULT = result.join("\n"); document.title = "done"
+</script></body>

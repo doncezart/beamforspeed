@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Tuning garage: preview</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#3b4046}#back{position:absolute;inset:0;background:#4a5058 center/cover}#ui{position:absolute;inset:0}</style></head><body>
+<!-- The screen without the game. ?scene=cats|bumpers|wheels|paint|setup|vinyl|engine|pay|leave|short|repair|load|bought   &pad=1   &bg=picture behind it.
+     Arrows, Enter, Escape, Home (undo) and the mouse work. The little world below answers like beamforspeed/tuning.lua. -->
+<div id="back"></div><div id="ui"></div>
+<script src="../policecommand/ui/modules/apps/BeamForSpeedStyle/style.js"></script>
+<script src="../policecommand/ui/modules/apps/BeamForSpeedGarage/garage.js"></script>
+<script>
+const q = new URLSearchParams(location.search), scene = q.get("scene") || "cats"
+if (q.get("bg")) back.style.backgroundImage = `url("${q.get("bg")}")`
+const CATS = [["paint", "Paint", "LOOKS"], ["vinyl", "Vinyls", "LOOKS"], ["bumpers", "Bumpers", "LOOKS"], ["hood", "Hood", "LOOKS"], ["spoiler", "Spoiler", "LOOKS"], ["body", "Body kit", "LOOKS"], ["lights", "Lights", "LOOKS"], ["details", "Details", "LOOKS"], ["wheels", "Wheels", "LOOKS"],
+  ["tyres", "Tyres", "POWER"], ["engine", "Engine", "POWER"], ["turbo", "Turbo", "POWER"], ["exhaust", "Exhaust", "POWER"], ["nitrous", "Nitrous", "POWER"], ["gearbox", "Gearbox", "POWER"], ["suspension", "Suspension", "POWER"], ["brakes", "Brakes", "POWER"], ["weight", "Weight", "POWER"], ["setup", "Setup", "SETUP"]]
+const wheels = []
+for (const inch of [13, 14, 15, 16, 17, 18]) for (const n of ["Steel Wheels", "Alloy Wheels", "Hirochi H5 Wheels", "TM6 Mesh Wheels", "Speedway Wheels", "Drift Star Wheels"]) wheels.push([`${inch}x${inch > 15 ? 8 : 7} ${n}`, 120 + inch * 9 + n.length * 7, inch])
+const PARTS = {
+  vinyl: [["Paint design", [["None", 0], ["Racing Stripes", 400], ["Rally Livery", 1200], ["Two-Tone", 350], ["Retro Lines", 500], ["Flames", 450]]]],
+  bumpers: [["Front bumper", [["Front Bumper", 360], ["Sport Front Bumper", 480], ["Rally Front Bumper", 620], ["Smooth Front Bumper", 540], ["Drift Front Bumper", 700], ["Widebody Front Bumper with Splitter and Canards", 1450], ["Race Front Bumper", 1900]]], ["Front lip", [["None", 0], ["Sport Lip", 120], ["Carbon Lip", 640]]], ["Front grille", [["Black Grille", 20], ["Sport Grille", 90]]], ["Rear bumper", [["Rear Bumper", 340], ["Sport Rear Bumper", 460]]]],
+  hood: [["Hood", [["Hood", 280], ["Vented Hood", 520], ["Carbon Hood", 1800]]]], spoiler: [["Spoiler", [["None", 0], ["Lip Spoiler", 180], ["Ducktail", 320], ["Race Wing", 1400]]]],
+  body: [["Side skirts", [["None", 0], ["Sport Skirts", 220]]]], lights: [["Headlights", [["USDM Headlights", 340], ["Projector Headlights", 760]]]], details: [["Mirrors", [["Mirrors", 500], ["Race Mirrors", 640]]]],
+  wheels: [["All wheels", wheels], ["Front wheels", wheels.slice(6)], ["Rear wheels", wheels.slice(3)]], tyres: [["All tyres", [["Standard Tyres", 140], ["Sport Tyres", 420], ["Race Tyres", 1200]]]],
+  engine: [["Engine", [["1.5L I4 Engine", 5900], ["1.6L DOHC I4 Engine", 6900], ["2.0L DOHC I4 Engine", 8400]]], ["Engine management", [["Stock ECU", 630], ["Sport ECU", 900], ["Race ECU", 2100]]]], turbo: [["Intake", [["Stock Intake", 150], ["Turbocharger Stage 1", 2100], ["Turbocharger Stage 2", 3900]]]],
+  exhaust: [["Exhaust", [["Exhaust", 250], ["Race Exhaust", 900]]]], nitrous: [["Nitrous system", [["None", 0], ["50 hp Shot", 800]]]], gearbox: [["Transmission", [["5-Speed Manual", 550], ["6-Speed Race", 4200]]]], suspension: [["Front struts", [["Front Struts", 250], ["Coilovers", 1100]]]],
+  brakes: [["Front brakes", [["Disc Brakes", 200], ["Race Brakes", 1300]]]], weight: [["Interior", [["Interior", 280], ["Stripped Interior", 150]]]],
+}
+const N = {}; let count = 0
+for (const c in PARTS) N[c] = PARTS[c].map(([name, o]) => ({ n: ++count, name, options: o.map(([name, price, inch]) => ({ name, price, inch })), fitted: 1, chosen: 1, cat: c }))
+const all = Object.values(N).flat(), byN = n => all.find(i => i.n === n)
+const base = { bars: { speed: .46, accel: .38, handling: .52, brakes: .44, tough: .5 }, power: 128 * 745.7, kg: 1016, time: 7.6 }
+let money = 12480, cat = "bumpers", phase = "look", black = false, asking = false, hover = null, word = null, load = 0, paint = null, bill = { total: 0, lines: [] }, undo = false
+const sliders = [["Front Camber", "Wheel Alignment", "°", 2, -6, 2, .05, -1.2], ["Front Toe", "Wheel Alignment", "°", 2, -2, 2, .02, 0], ["Rear Camber", "Wheel Alignment", "°", 2, -5, 2, .05, -.8], ["Front Ride Height", "Suspension", "cm", 1, -8, 6, .1, 0], ["Rear Ride Height", "Suspension", "cm", 1, -8, 6, .1, 0], ["Front Spring Rate", "Suspension", "kN/m", 0, 12, 60, 1, 24], ["Tyre Pressure Front", "Wheels", "psi", 1, 10, 50, .5, 29], ["Brake Bias", "Brakes", "%", 0, 40, 90, 1, 64]].map(([title, group, unit, digits, from, to, step, value], i) => ({ name: "$" + i, title, group, unit, digits, from, to, step, value, was: value }))
+const stats = () => { const b = JSON.parse(JSON.stringify(base)); for (const i of all) { const at = hover && hover.item === i ? hover.option : i.chosen, d = at - i.fitted; if (!d) continue; if (["engine", "turbo", "exhaust"].includes(i.cat)) { b.power += d * 21000; b.bars.speed += d * .06; b.bars.accel += d * .08; b.time -= d * .5; b.kg += d * 11 } else if (["tyres", "brakes", "suspension"].includes(i.cat)) { b.bars.handling += d * .07; b.bars.brakes += d * .06 } else { b.kg += d * 3; b.bars.tough += d * .02; b.bars.accel -= d * .004 } } return { now: base, new: b } }
+const reckon = () => { bill = { total: 0, lines: [] }; for (const i of all) if (i.chosen !== i.fitted) { const o = i.options[i.chosen - 1]; bill.lines.push({ name: o.name, price: o.own ? 0 : o.price }) } if (paint) bill.lines.push({ name: "Paint", price: 250 }); bill.total = bill.lines.reduce((n, l) => n + l.price, 0) }
+const G = BeamForSpeedGarage.create(ui, { fonts: q.get("fonts") || "file:///C:/Program%20Files%20(x86)/Steam/steamapps/common/BeamNG.drive/ui/common/", send: (name, ...v) => { calls.push([name, ...v]); if (Lua[name]) Lua[name](...v) } })
+const calls = []
+const later = f => setTimeout(f, 15)
+const state = () => later(() => { reckon(); G.feed({ kind: "state", free: q.has("free") || undefined, phase, black, word, load, money, cats: CATS.map(([id, name, group]) => ({ id, name, group, changed: id === "paint" ? !!paint : id === "setup" ? sliders.some(s => s.value !== s.was) : (N[id] || []).some(i => i.chosen !== i.fitted) })), cat, bill, ask: asking, undo, car: "Ibishu Covet", stats: stats() }) })
+const list = () => later(() => G.feed(JSON.parse(JSON.stringify({ kind: "list", cat, items: (N[cat] || []), sliders: cat === "setup" ? sliders : undefined, paint: cat === "paint" ? paint || [.66, .17, .17] : undefined }))))
+const mark = see => later(() => G.feed({ kind: "mark", see, item: hover ? hover.item.n : 0, option: hover ? hover.option : 0, stats: stats() }))
+const Lua = {
+  cat(id) { cat = id; hover = null; state(); list() }, look(n, option) { hover = option ? { item: byN(n), option } : null; mark(!hover ? "none" : cat === "vinyl" ? "later" : cat === "engine" ? "none" : cat === "wheels" && option > 24 ? "load" : "live") },
+  choose(n, option) { byN(n).chosen = option; hover = null; undo = true; state(); list() }, paint(r, g, b, m, f, done) { if (done) { paint = [r, g, b]; undo = true; state() } }, slide(name, v) { sliders.find(s => s.name === name).value = v; state() },
+  undo() { for (const i of all) i.chosen = i.fitted; paint = null; undo = false; state(); list() },
+  pay() { reckon(); if (bill.total > money) return G.feed({ kind: "no" }); const total = bill.total; money -= total; for (const i of all) { i.fitted = i.chosen; i.options[i.chosen - 1].own = true } paint = null; undo = false; state(); list(); later(() => G.feed({ kind: "paid", total })) },
+  leave(how) { reckon(); if (how === "stay") asking = false; else if (how === "pay") { asking = false; phase = "look"; Lua.pay() } else if (how === "drop") { asking = false } else if (bill.lines.length) asking = { what: "leave", price: bill.total, can: bill.total <= money }; else calls.push(["left"]); state() },
+}
+const press = keys => keys.split(" ").filter(Boolean).forEach(k => { G.nav(k, 1); G.nav(k, 0) })
+const KEY = { ArrowUp: "focus_u", ArrowDown: "focus_d", ArrowLeft: "focus_l", ArrowRight: "focus_r", Enter: "ok", Escape: "back", Home: "action_3", PageUp: "tab_l", PageDown: "tab_r" }
+addEventListener("keydown", e => { if (KEY[e.key] && !e.repeat) { G.nav(KEY[e.key], 1); e.preventDefault() } }); addEventListener("keyup", e => { if (KEY[e.key]) G.nav(KEY[e.key], 0) })
+const D = "focus_d ", R = "focus_r ", GO = {
+  cats: [], bumpers: ["ok", D + D + D], wheels: ["ok", D.repeat(14)], fetch: ["ok", D.repeat(27)], paint: ["ok", D + R + R], setup: ["ok", D.repeat(3), R.repeat(9)], vinyl: ["ok", D + D], engine: ["ok", D + D], pay: ["ok", D + D + D, "ok back", R.repeat(17)], bought: ["ok", D + D, "ok back", R.repeat(17), "ok"],
+  leave: ["ok", D + D + D, "ok", "back", "back"], short: ["ok", D + D + D, "ok", "back", "back"],
+}
+cat = { bumpers: "bumpers", wheels: "wheels", fetch: "wheels", paint: "paint", setup: "setup", vinyl: "vinyl", engine: "engine" }[scene] || "bumpers"
+if (scene === "leave" || scene === "short") { N.wheels[0].chosen = 20; N.hood[0].chosen = 3; N.turbo[0].chosen = 2; paint = [.1, .2, .7] }
+if (scene === "short") money = 1900
+if (scene === "repair") { phase = "ask"; asking = { what: "repair", price: 1840, can: true } }
+if (scene === "load") { phase = "work"; black = true; word = "ROLLING IN"; load = .62 }
+if (q.has("pad")) G.pad(true)
+state(); if (phase === "look") list()
+;(GO[scene] || []).forEach((k, i) => setTimeout(() => press(k), 220 + i * 260))
+</script></body></html>

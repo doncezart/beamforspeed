@@ -1,0 +1,24 @@
+{
+  "Config Type": "Police",
+  "Fuel Type": "Gasoline",
+  "Propulsion": "ICE",
+  "Population": 1,
+  "defaultPaintName1": "Silica White",
+  "Configuration": "Custom Pursuit Stage 2 (DCT)",
+  "Description": "Widebody interceptor built by the police workshop: stage 2 turbo, race brakes and coilovers. Made to stay behind supercars.",
+  "Drivetrain": "AWD",
+  "Transmission": "DCT",
+  "Induction Type": "Turbo",
+  "Body Style": "Sedan",
+  "Power": 600,
+  "Torque": 570,
+  "Weight": 1480,
+  "0-60 mph": 3.0,
+  "Top Speed": 80,
+  "Value": 96000,
+  "Years": {
+    "min": 2014,
+    "max": 2019
+  },
+  "Weight/Power": 2.47
+}

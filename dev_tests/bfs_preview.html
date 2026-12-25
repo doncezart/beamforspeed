@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Beam for Speed display: preview</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#59636b}iframe,#hud,#stock{position:absolute;inset:0;width:100%;height:100%;border:0}#hud,#stock{pointer-events:none}
+#stock i{position:absolute;right:20px;bottom:20px;width:300px;height:300px;border-radius:50%;background:rgba(10,12,15,.55);border:2px solid rgba(255,255,255,.4);box-sizing:border-box}
+#stock b{position:absolute;right:90px;bottom:150px;color:#fff;font:600 30px sans-serif}</style></head><body>
+<!-- Only money, jobs, prompts and the black screen. The whole display together, with nitrous, circle and garage menu: hud_preview.html (?scene=idle|boost|warn|garage|job). -->
+<script src="../policecommand/ui/modules/apps/BeamForSpeedStyle/style.js"></script>
+<script src="../policecommand/ui/modules/apps/BeamForSpeedHud/hud.js"></script>
+<script>
+const q = new URLSearchParams(location.search), scene = q.get("scene") || "drive"
+if (scene.startsWith("chase")) { const f = document.createElement("iframe"); f.src = "hud_preview.html?clean=1&scene=pursuit&heat=6"; document.body.append(f) }
+else { const s = document.createElement("div"); s.id = "stock"; s.innerHTML = "<i></i><b>game's own gauge</b>"; document.body.append(s) }
+const el = document.createElement("div"); el.id = "hud"; document.body.append(el)
+const hud = BeamForSpeedHud.create(el, { fonts: "file:///C:/Program%20Files%20(x86)/Steam/steamapps/common/BeamNG.drive/ui/common/" })
+if (q.has("mph")) hud.units("imperial")
+hud.key("t")
+const base = { on: true, money: 12480, nitro: 0.72, push: false, full: 0.64, warn: null, can: false, progress: 0, arrows: [], fade: 0, noteId: 0 }
+const SCENES = {
+  offer: { prompt: "Hot delivery: $1240, 2.1 km, police will come. Hold {key} to accept", can: true },
+  chasejob: { job: { kind: "Hot delivery", goal: "Deliver", left: 143, dist: 1240, angle: 0.7 }, money: 1112480 },
+  chaserun: { job: { kind: "Getaway", goal: "Get away", left: 71 }, money: 2480 },
+  late: { job: { kind: "Courier", goal: "Deliver", left: 9, dist: 380, angle: -0.4 }, prompt: "Stop here to deliver", note: "Deliver it in one piece", noteId: 4 },
+  hotcar: { car: { level: 5, part: 0.4 } }, hotjob: { car: { level: 9, part: 0.2 }, job: { kind: "Hot delivery", goal: "Deliver", left: 143, dist: 1240, angle: 0.7 } },
+  drive: { word: "DRIFT" }, boost: { push: true, nitro: 0.41 },
+  low: { full: 0.14, warn: "low", nitro: 0.02, arrows: [{ kind: "fuel", dist: 1240, angle: 0.8 }, { kind: "repair", dist: 420, angle: -2 }] },
+  pump: { full: 0.38, prompt: "Hold {key} to refuel, $42", can: true, progress: 0.38 },
+  spray: { prompt: "Hold {key} to respray, $250. Tap for the colour: Midnight blue", can: true },
+  take: { prompt: "Hold {key} to take this car", can: true, progress: 0.55, walking: true },
+  busted: { note: "Busted: $700 fine", noteId: 1 }, black: { fade: 0.7, note: "Midnight blue. They have lost you", noteId: 2 },
+  chase: { push: true, nitro: 0.55, word: null, arrows: [{ kind: "spray", dist: 860, angle: 0.4 }] },
+  chasepump: { blocked: true, full: 0.05, warn: "very low", prompt: "Stop here to refuel", arrows: [{ kind: "fuel", dist: 20, angle: 0 }] },
+}
+let n = 0
+setInterval(() => { n++; const s = Object.assign({}, base, SCENES[scene]); if (n > 16 && scene === "busted") s.money -= 700; hud.feed(s) }, 50)
+</script></body></html>

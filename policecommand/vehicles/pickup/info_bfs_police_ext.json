@@ -1,0 +1,26 @@
+{
+  "Config Type": "Police",
+  "Fuel Type": "Gasoline",
+  "Propulsion": "ICE",
+  "Population": 1,
+  "defaultPaintName1": "White",
+  "defaultPaintName2": "White",
+  "defaultPaintName3": "Charcoal",
+  "Configuration": "Police Extended Cab 4x4 (A)",
+  "Description": "Extended cab patrol pickup with a bull bar, off-road tyres and a sport V8. Goes where the saloons get stuck.",
+  "Drivetrain": "4WD",
+  "Transmission": "Automatic",
+  "Induction Type": "NA",
+  "Body Style": "Pickup",
+  "Power": 290,
+  "Torque": 440,
+  "Weight": 2460,
+  "0-60 mph": 8.2,
+  "Top Speed": 54,
+  "Value": 52000,
+  "Years": {
+    "min": 1994,
+    "max": 1999
+  },
+  "Weight/Power": 8.48
+}

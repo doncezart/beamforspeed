@@ -1,0 +1,143 @@
+{
+  "beamforspeed_flame": {
+    "name": "beamforspeed_flame",
+    "mapTo": "beamforspeed_flame",
+    "class": "Material",
+    "persistentId": "6dd5c1f2-7d1e-563e-b698-ae9b63560d9c",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "roughnessFactor": 1,
+        "metallicFactor": 0,
+        "opacityMap": "/art/beamforspeed/streaks.data.png",
+        "opacityFactor": 1,
+        "emissive": true,
+        "emissiveFactor": [
+          1,
+          1,
+          1
+        ],
+        "emissiveIntensityNits": 1.7,
+        "emissiveIgnoreExposure": true,
+        "vertColor": true,
+        "vertColorEmissive": true,
+        "instanceEmissive": true,
+        "instanceOpacity": true,
+        "animFlags": 1,
+        "scrollDir": [
+          0,
+          1
+        ],
+        "scrollSpeed": 3.2
+      },
+      {},
+      {},
+      {}
+    ],
+    "translucent": true,
+    "translucentBlendOp": "AddAlpha",
+    "translucentZWrite": false,
+    "doubleSided": true,
+    "castShadows": false,
+    "version": 1.5
+  },
+  "beamforspeed_core": {
+    "name": "beamforspeed_core",
+    "mapTo": "beamforspeed_core",
+    "class": "Material",
+    "persistentId": "79bd8fdd-2749-5329-ab3b-c5e919f84d7c",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "roughnessFactor": 1,
+        "metallicFactor": 0,
+        "opacityMap": "/art/beamforspeed/streaks.data.png",
+        "opacityFactor": 1,
+        "emissive": true,
+        "emissiveFactor": [
+          1,
+          1,
+          1
+        ],
+        "emissiveIntensityNits": 3.6,
+        "emissiveIgnoreExposure": true,
+        "vertColor": true,
+        "vertColorEmissive": true,
+        "instanceEmissive": true,
+        "instanceOpacity": true,
+        "animFlags": 1,
+        "scrollDir": [
+          0,
+          1
+        ],
+        "scrollSpeed": 4.5
+      },
+      {},
+      {},
+      {}
+    ],
+    "translucent": true,
+    "translucentBlendOp": "AddAlpha",
+    "translucentZWrite": false,
+    "doubleSided": true,
+    "castShadows": false,
+    "version": 1.5
+  },
+  "beamforspeed_pop": {
+    "name": "beamforspeed_pop",
+    "mapTo": "beamforspeed_pop",
+    "class": "Material",
+    "persistentId": "cb2ae744-495e-52ea-9a37-a54c76833323",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "roughnessFactor": 1,
+        "metallicFactor": 0,
+        "opacityMap": "/art/beamforspeed/streaks.data.png",
+        "opacityFactor": 1,
+        "emissive": true,
+        "emissiveFactor": [
+          1,
+          1,
+          1
+        ],
+        "emissiveIntensityNits": 3.5,
+        "emissiveIgnoreExposure": true,
+        "vertColor": true,
+        "vertColorEmissive": true,
+        "instanceEmissive": true,
+        "instanceOpacity": true,
+        "animFlags": 1,
+        "scrollDir": [
+          0,
+          1
+        ],
+        "scrollSpeed": 1.5
+      },
+      {},
+      {},
+      {}
+    ],
+    "translucent": true,
+    "translucentBlendOp": "AddAlpha",
+    "translucentZWrite": false,
+    "doubleSided": true,
+    "castShadows": false,
+    "version": 1.5
+  }
+}

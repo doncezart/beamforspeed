@@ -1,0 +1,7 @@
+# Keep every file as it is: some files of the mod have Windows line ends, some do not
+* -text
+*.ogg binary
+*.wav binary
+*.png binary
+*.jpg binary
+*.dae linguist-generated

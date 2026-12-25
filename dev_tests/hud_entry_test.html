@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<meta charset="utf-8"><title>running</title>
+<body style="margin:0;height:100vh;background:#222">
+<!-- Tests ui/ui-vue/mods/policecommand/index.js, the file that puts the display on the screen, against a stand-in for the game's bridge.
+     Run: node dev_tests/hud_shots.mjs <folder> entry -->
+<script type="importmap">{"imports": {
+  "@/bridge": "data:text/javascript,export const useBridge=()=>window.BRIDGE",
+  "/ui/modules/apps/BeamForSpeedStyle/style.js": "../policecommand/ui/modules/apps/BeamForSpeedStyle/style.js",
+  "/ui/modules/apps/PoliceChaseHud/hud.js": "../policecommand/ui/modules/apps/PoliceChaseHud/hud.js"
+}}</script>
+<script type="module">
+const result = [], check = (ok, text) => result.push((ok ? "  ok    " : "  FAIL  ") + text), later = ms => new Promise(r => setTimeout(r, ms))
+const heard = {}, apps = [], asked = []
+let streams = [], unit = "km/h"
+window.BRIDGE = {
+  events: {
+    on(n, f) { (heard[n] ||= new Set()).add(f) }, off(n, f) { heard[n]?.delete(f) },
+    emit(n, ...a) { if (n === "ShowApps") apps.push(a[0]); for (const f of [...(heard[n] || [])]) f(...a) },
+  },
+  streams: { add(l) { streams.push(...l) }, remove(l) { streams = streams.filter(s => !l.includes(s)) } },
+  units: { speed: v => ({ val: v, unit }) }, lua: {}, api: { activeObjectLua(c) { asked.push(c) } },
+}
+const send = (n, d) => BRIDGE.events.emit(n, d), count = () => Object.values(heard).reduce((n, s) => n + s.size, 0)
+const chase = (o = {}) => ({ v: 1, on: true, hideStock: true, st: "pursuit", t: 5, me: { x: 0, y: 0, h: 0, vx: 0, vy: 20, v: 20 }, units: [{ id: 2, n: "Alpha 1", s: "chase", x: 0, y: -20, h: 0, v: 20 }], count: { on: 1, down: 0 }, heat: { l: 3, p: 0.5, n: "Reckless driver" }, blocks: {}, news: {}, ...o })
+let timer; const keep = o => { clearInterval(timer); send("PoliceChaseHud", chase(o)); timer = setInterval(() => send("PoliceChaseHud", chase(o)), 50) }
+const seen = () => [...document.querySelectorAll(".police-chase-hud canvas")].some(c => Number(c.style.opacity) > 0.5)
+try {
+  const mod = await import("../policecommand/ui/ui-vue/mods/policecommand/index.js")
+  check(!document.querySelector(".police-chase-hud"), "loading the file alone does nothing")
+  mod.onLoad(); mod.onLoad()
+  const host = document.querySelector(".police-chase-hud")?.parentElement
+  check(document.querySelectorAll(".police-chase-hud").length === 1, "one display, also when it is loaded twice")
+  check(host === document.body.firstElementChild && getComputedStyle(host).pointerEvents === "none", "behind everything else, never catches the mouse")
+  await later(200)
+  check(!seen() && streams.length === 0 && apps.length === 0, "without a chase: nothing shown, nothing asked for, the game's gauges stay")
+  keep(); await later(500)
+  check(seen(), "a chase starts: it is there")
+  check(apps.join() === "false" && streams.length === 2, "the game's gauges make room, speed and revs are asked for")
+  check(asked.length === 1, "asks once what is broken already")
+  send("PoliceChaseRoads", [0, 0, 0, 100, 2]); send("onStreamsUpdate", { engineInfo: [800, 7000, 0, 0, 3000, 2], electrics: { airspeed: 20 } }); send("DamageData", { wheels: { tireFL: true } })
+  unit = "mph"; send("SettingsChanged", {}); await later(100)
+  send("UiAppsRouteUpdate", { shown: false }); await later(700)
+  check(!seen() && apps.at(-1) === true, "a menu opens: gone")
+  send("UiAppsRouteUpdate", { shown: true }); await later(500)
+  check(seen() && apps.at(-1) === false, "the menu closes: back")
+  keep({ hideStock: false }); await later(150)
+  check(seen() && apps.at(-1) === true, "hideStock = false leaves the game's gauges alone")
+  keep(); await later(100); clearInterval(timer); await later(2600)
+  check(!seen() && apps.at(-1) === true && streams.length === 0, "no more messages: gone, gauges and streams given back")
+  keep(); await later(400); clearInterval(timer); send("PoliceChaseHud", { on: false, how: "escaped", t: 65, level: 4, down: 1 }); await later(600)
+  check(seen(), "got away: the card shows"); await later(6500)
+  check(!seen() && apps.at(-1) === true, "and leaves by itself")
+  keep(); await later(300); clearInterval(timer); send("PoliceChaseHud", { on: false, how: "stopped" }); await later(900)
+  check(!seen() && apps.at(-1) === true, "stopped: gone at once")
+  // Beam for Speed: the display goes on after the chase
+  send("BeamForSpeedHud", { on: true, money: 5, nitro: { left: 1 }, fuel: { left: 0.5 }, marks: {}, lamps: {} }); keep(); await later(400)
+  const before = apps.length; clearInterval(timer); send("PoliceChaseHud", { on: false, how: "escaped", t: 65, level: 4, down: 1 }); keep({ idle: true, st: "idle", heat: undefined, units: {}, count: {} }); await later(600)
+  check(seen() && apps.length === before && apps.at(-1) === false, "Beam for Speed: the game's gauges do not flash up at the end of a chase"); clearInterval(timer)
+  send("BeamForSpeedHud", { on: false }); send("PoliceChaseHud", { on: false, how: "stopped" }); await later(900)
+  check(!seen() && apps.at(-1) === true, "the mode ends: gone, the gauges are back")
+  keep(); await later(300); clearInterval(timer); mod.onUnload()
+  check(!document.querySelector(".police-chase-hud") && count() === 0 && apps.at(-1) === true && streams.length === 0, "unloaded in the middle of a chase: nothing left behind")
+} catch (e) { check(false, String(e && e.stack || e)) }
+window.RESULT = result.join("\n"); document.title = "done"
+</script>

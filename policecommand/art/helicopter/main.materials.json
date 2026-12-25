@@ -1,0 +1,212 @@
+{
+  "policecommand_heli_blue": {
+    "name": "policecommand_heli_blue",
+    "mapTo": "policecommand_heli_blue",
+    "class": "Material",
+    "persistentId": "17b140ed-07d0-5238-8142-886c800fcc5b",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.012,
+          0.035,
+          0.13,
+          1
+        ],
+        "roughnessFactor": 0.35,
+        "metallicFactor": 0.0
+      },
+      {},
+      {},
+      {}
+    ],
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "policecommand_heli_white": {
+    "name": "policecommand_heli_white",
+    "mapTo": "policecommand_heli_white",
+    "class": "Material",
+    "persistentId": "b37dd805-17c8-5764-9f0d-6d13c05e0482",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.8,
+          0.8,
+          0.78,
+          1
+        ],
+        "roughnessFactor": 0.35,
+        "metallicFactor": 0.0
+      },
+      {},
+      {},
+      {}
+    ],
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "policecommand_heli_glass": {
+    "name": "policecommand_heli_glass",
+    "mapTo": "policecommand_heli_glass",
+    "class": "Material",
+    "persistentId": "b6bcc2cb-5298-550d-9a61-336c4c861355",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.01,
+          0.013,
+          0.016,
+          1
+        ],
+        "roughnessFactor": 0.06,
+        "metallicFactor": 0.0
+      },
+      {},
+      {},
+      {}
+    ],
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "policecommand_heli_dark": {
+    "name": "policecommand_heli_dark",
+    "mapTo": "policecommand_heli_dark",
+    "class": "Material",
+    "persistentId": "0b191282-f380-527e-8481-cb6fa962f53b",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.03,
+          0.03,
+          0.032,
+          1
+        ],
+        "roughnessFactor": 0.6,
+        "metallicFactor": 0.2
+      },
+      {},
+      {},
+      {}
+    ],
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "policecommand_heli_red": {
+    "name": "policecommand_heli_red",
+    "mapTo": "policecommand_heli_red",
+    "class": "Material",
+    "persistentId": "fa2f23dd-52b6-5344-8218-48cc4079cba5",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          1.0,
+          0.03,
+          0.02,
+          1
+        ],
+        "roughnessFactor": 0.4,
+        "metallicFactor": 0.0,
+        "emissive": true,
+        "emissiveFactor": [
+          1.0,
+          0.03,
+          0.02
+        ],
+        "emissiveIntensityNits": 3000
+      },
+      {},
+      {},
+      {}
+    ],
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "policecommand_heli_green": {
+    "name": "policecommand_heli_green",
+    "mapTo": "policecommand_heli_green",
+    "class": "Material",
+    "persistentId": "daad0260-8ffb-536e-aeb2-ffc5ccd7af06",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.02,
+          1.0,
+          0.12,
+          1
+        ],
+        "roughnessFactor": 0.4,
+        "metallicFactor": 0.0,
+        "emissive": true,
+        "emissiveFactor": [
+          0.02,
+          1.0,
+          0.12
+        ],
+        "emissiveIntensityNits": 3000
+      },
+      {},
+      {},
+      {}
+    ],
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "policecommand_heli_lamp": {
+    "name": "policecommand_heli_lamp",
+    "mapTo": "policecommand_heli_lamp",
+    "class": "Material",
+    "persistentId": "37e12bec-77df-5828-a9d0-7675c603d8c1",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.95,
+          0.95,
+          0.9,
+          1
+        ],
+        "roughnessFactor": 0.2,
+        "metallicFactor": 0.0,
+        "emissive": true,
+        "emissiveFactor": [
+          0.95,
+          0.95,
+          0.9
+        ],
+        "emissiveIntensityNits": 1500
+      },
+      {},
+      {},
+      {}
+    ],
+    "translucentBlendOp": "None",
+    "version": 1.5
+  },
+  "policecommand_heli_blur": {
+    "name": "policecommand_heli_blur",
+    "mapTo": "policecommand_heli_blur",
+    "class": "Material",
+    "persistentId": "ae044f66-dc73-579a-ba6c-4953d1c747ff",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0.05,
+          0.05,
+          0.055,
+          1
+        ],
+        "roughnessFactor": 0.9,
+        "metallicFactor": 0.0,
+        "opacityFactor": 0.13
+      },
+      {},
+      {},
+      {}
+    ],
+    "translucentBlendOp": "LerpAlpha",
+    "version": 1.5,
+    "translucent": true,
+    "translucentZWrite": false,
+    "doubleSided": true,
+    "castShadows": false
+  }
+}

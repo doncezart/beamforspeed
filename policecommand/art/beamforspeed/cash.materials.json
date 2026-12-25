@@ -1,0 +1,96 @@
+{
+  "beamforspeed_bag": {
+    "name": "beamforspeed_bag",
+    "mapTo": "beamforspeed_bag",
+    "class": "Material",
+    "persistentId": "f74b2b22-68af-5bf4-82e2-471fc18a231e",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "roughnessFactor": 1,
+        "metallicFactor": 0,
+        "opacityMap": "/art/beamforspeed/scan.data.png",
+        "opacityFactor": 1,
+        "emissive": true,
+        "emissiveFactor": [
+          1,
+          1,
+          1
+        ],
+        "emissiveIntensityNits": 2.6,
+        "emissiveIgnoreExposure": true,
+        "vertColor": true,
+        "vertColorEmissive": true,
+        "instanceEmissive": true,
+        "instanceOpacity": true,
+        "animFlags": 1,
+        "scrollDir": [
+          0,
+          1
+        ],
+        "scrollSpeed": 0.25
+      },
+      {},
+      {},
+      {}
+    ],
+    "translucent": true,
+    "translucentBlendOp": "AddAlpha",
+    "translucentZWrite": false,
+    "doubleSided": true,
+    "castShadows": false,
+    "version": 1.5
+  },
+  "beamforspeed_zone": {
+    "name": "beamforspeed_zone",
+    "mapTo": "beamforspeed_zone",
+    "class": "Material",
+    "persistentId": "c2e30857-0796-508b-b5e8-a03ead6287c3",
+    "Stages": [
+      {
+        "baseColorFactor": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "roughnessFactor": 1,
+        "metallicFactor": 0,
+        "opacityMap": "/art/beamforspeed/scan.data.png",
+        "opacityFactor": 1,
+        "emissive": true,
+        "emissiveFactor": [
+          1,
+          1,
+          1
+        ],
+        "emissiveIntensityNits": 1.6,
+        "emissiveIgnoreExposure": true,
+        "vertColor": true,
+        "vertColorEmissive": true,
+        "instanceEmissive": true,
+        "instanceOpacity": true,
+        "animFlags": 1,
+        "scrollDir": [
+          0,
+          1
+        ],
+        "scrollSpeed": 0.18
+      },
+      {},
+      {},
+      {}
+    ],
+    "translucent": true,
+    "translucentBlendOp": "AddAlpha",
+    "translucentZWrite": false,
+    "doubleSided": true,
+    "castShadows": false,
+    "version": 1.5
+  }
+}

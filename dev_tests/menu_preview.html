@@ -1,0 +1,61 @@
+<!doctype html><meta charset="utf-8"><title>Beam for Speed: title screen</title>
+<!-- The title screen without the game: node dev_tests/menu_shots.mjs serve  and open the address it prints. ?scene=first shows it without any save. -->
+<style>html,body{margin:0;height:100%;background:#000}#host{position:absolute;inset:0}</style><div id="host"></div>
+<script>document.write(`<script src="${new URLSearchParams(location.search).get("style") || "/ui/modules/apps/BeamForSpeedStyle/style.js"}"><\/script>`)</script>
+<script src="/ui/modules/apps/BeamForSpeedDeck/deck.js"></script>
+<script src="/ui/ui-vue/mods/beamforspeedmenu/scenes.js"></script>
+<script>
+// ?js=/dev_tests/... shows another menu.js, to compare
+document.write(`<script src="${new URLSearchParams(location.search).get("js") || "/ui/ui-vue/mods/beamforspeedmenu/menu.js"}"><\/script>`)
+</script>
+<script>
+const scene = new URLSearchParams(location.search).get("scene") || "full"
+const L = (name, title, file, note, more) => ({ name, title, note, picture: file && `/levels/${name}/${file}`, good: true, ...more })
+const maps = [
+  L("west_coast_usa", "West Coast, USA", "west_coast_usa_preview1.jpg", "City, highway and hills. The best place to start."),
+  L("italy", "Italy", "italy_preview0.jpg", "Villages, tight streets and a long coast road."),
+  L("east_coast_usa", "East Coast, USA", "east_coast_usa_preview1_v2.jpg", "Small towns and fast country roads."),
+  L("Utah", "Utah, USA", "utah_preview1.jpg", "Long desert roads with nowhere to hide."),
+  L("jungle_rock_island", "Jungle Rock Island", "jungle_rock_island_preview1.jpg", "Narrow roads through the jungle."),
+  L("Industrial", "Industrial Site", "Industrial_preview.jpg", "Small. Tight corners between factories."),
+  L("automation_test_track", "Automation Test Track", "automation_test_track_preview1.jpg", "Wide, fast roads and a race track."),
+  L("snowy_mountain", "Snowy Mountain", "snowy_mountain_preview1.jpg", "Snow and mountain roads."),
+  L("johnson_valley", "Johnson Valley", "johnson_valley_01_preview.jpg", "Dirt tracks across the desert."),
+  L("driver_training", "ETK Driver Experience Center", "driver_training_preview.jpg", "A small training ground."),
+  L("GIURGIU", "Giurgiu", "preview.png", "Mod map. Not tried yet.", { mod: "Giurgiu" }),
+  L("strada", "A mod map with a very long name that somebody gave it <b>1</b>", null, "Mod map with plenty of roads.", { mod: "x" }),
+  L("smallgrid", "Grid, Small, Pure", null, "A test map with few roads. Police and garages may be missing.", { good: false }),
+  L("derby", "Derby Arenas", null, "A test map with few roads. Police and garages may be missing.", { good: false })]
+const cars = [
+  { id: "covet", name: "Ibishu Covet", text: "Light and nimble. Weak, but it turns where a police car cannot.", picture: "/ui/modules/apps/BeamForSpeedStyle/pictures/car_covet.jpg", hp: 108, drive: "FWD", bars: { speed: .48, push: .48, turn: .81, weight: .2 } },
+  { id: "bx", name: "Ibishu 200BX", text: "Rear wheel drive. Slides well, and sliding fills the nitrous.", picture: "/ui/modules/apps/BeamForSpeedStyle/pictures/car_bx.jpg", hp: 145, drive: "RWD", bars: { speed: .67, push: .58, turn: .61, weight: .39 } },
+  { id: "barstow", name: "Gavril Barstow", text: "An old V8. Strong and heavy, but it does not like corners.", picture: "/ui/modules/apps/BeamForSpeedStyle/pictures/car_barstow.jpg", hp: 186, drive: "RWD", bars: { speed: .47, push: .58, turn: .29, weight: .64 } },
+  { id: "fullsize", name: "Grand Marshal, ex police", text: "An old police car. Heavy, so it takes hits and gives them back.", picture: "/ui/modules/apps/BeamForSpeedStyle/pictures/car_fullsize.jpg", hp: 223, drive: "RWD", bars: { speed: .72, push: .63, turn: .51, weight: .83 } }]
+const s1 = { n: 1, state: "ok", money: 18450, heat: 10, escaped: 14, busted: 2, jobs: 9, time: "3 h 12 min", day: "23 Dec, 14:02", car: "Ibishu 200BX", carPicture: "/vehicles/bx/200bx_base_M.jpg", map: "italy", mapTitle: "Italy", mapPicture: "/levels/italy/italy_preview0.jpg" }
+s1.cars = [["bx/200bx_base_M", "Ibishu 200BX", "Base (M)", 145, 1180, "RWD", 4], ["covet/type_L_M", "Ibishu Covet", "1.5 L (M)", 108, 960, "FWD", 1], ["barstow/291m", "Gavril Barstow", "291 (M)", 186, 1560, "RWD", 8]].map(([p, name, line, hp, kg, drive, heat], i) => ({ id: "car" + (i + 1), name, line, picture: `/vehicles/${p}.jpg`, heat, heatPart: .5, heatName: ["", "Noticed", "", "", "Wanted", "", "", "", "Hunted"][heat], tag: i ? undefined : "You drive this one", rows: [["Power", hp + " hp"], ["Weight", kg + " kg"], ["Drive", drive]], bars: [["Speed", hp / 400], ["Agility", (2200 - kg) / 1250]], actions: [{ id: "play", text: i ? "Drive this one" : "Go on" }] }))
+const old = { n: 1, state: "ok", money: 104, heat: 10, escaped: 0, busted: 2, jobs: 0, car: "Cherrier Vivace" } // what the save from before looks like
+const s2 = { n: 2, state: "rescued", money: 2210, heat: 4, escaped: 3, busted: 5, jobs: 1, time: "41 min", day: "20 Dec, 21:40", car: "Gavril Barstow", carPicture: "/vehicles/barstow/291m.jpg", map: "utah", mapTitle: "Utah, USA", mapPicture: "/levels/Utah/utah_preview1.jpg", note: "The save file was damaged. This is the last good copy." }
+const empty = n => ({ n, state: "empty" })
+const only = new URLSearchParams(location.search).get("maps") // ?maps=1 or 60
+if (only) { while (maps.length > only) maps.pop(); while (maps.length < only) maps.push(L("mod" + maps.length, "Mod map " + maps.length, null, "Mod map. Not tried yet.", { mod: "x" })) }
+const free = scene === "first" ? { map: "west_coast_usa", model: "covet", config: "type_L_M", car: "Ibishu Covet", version: "1.5 L (M)", carPicture: "/vehicles/covet/type_L_M.jpg", rules: "arcade" }
+  : { map: "italy", model: "bx", config: "200bx_base_M", car: "Ibishu BX-Series", version: "200BX Base (M)", carPicture: "/vehicles/bx/200bx_base_M.jpg", rules: "realistic" }
+const state = { free, mode: scene === "first" ? undefined : scene === "career" ? "career" : "freeplay", slots: scene === "first" ? [empty(1), empty(2), empty(3)] : scene === "old" ? [old, empty(2), empty(3)] : [s1, s2, empty(3)], last: scene === "first" ? undefined : 1, maps, cars, start: 1500, keys: { action: "t", nitrous: "g", window: "k" },
+  message: scene === "message" ? "The map \"Torn\" could not be loaded." : undefined }
+window.CALLS = []
+const answer = r => new Promise(ok => setTimeout(() => ok(r), 80))
+window.menu = BeamForSpeedMenu.create(document.getElementById("host"), {
+  play: (slot, map, car) => { CALLS.push(car ? ["play", slot, map, car] : ["play", slot, map]); return answer(scene === "refuse" ? { ok: false, text: "This map could not be loaded." } : { ok: true }) },
+  newGame: (slot, map, car, sure) => { CALLS.push(["new", slot, map, car, sure]); return answer({ ok: true }) },
+  freeplay: choice => { CALLS.push(["free", choice.map, choice.model, choice.config, choice.rules]); return answer(scene === "refuse" ? { ok: false, text: "This map could not be loaded." } : window.WAITS-- > 0 ? { ok: false, wait: true } : { ok: true }) },
+  remove: slot => { CALLS.push(["remove", slot]); return answer({ ok: true, slots: state.slots.map(s => (s.n === slot ? empty(slot) : s)), last: undefined }) },
+  typing: yes => CALLS.push(["typing", yes]),
+  cars: async from => { // /cars.json lies in the folder with the pictures. ?scene=slow: the game still reads; ?scene=nocars: it cannot
+    if (scene === "nocars") return { text: "no" }
+    if (scene === "slow") return { ready: false, part: 0.4 }
+    const all = (window.ALL ||= await (await fetch("/cars.json")).json())
+    return answer({ ready: true, models: all.slice(from - 1, from + 15), total: all.length, next: from + 16 <= all.length ? from + 16 : undefined })
+  },
+  close: () => CALLS.push(["close"]), sound: () => {} })
+menu.setState(state)
+</script>

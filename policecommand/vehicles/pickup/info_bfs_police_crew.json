@@ -1,0 +1,26 @@
+{
+  "Config Type": "Police",
+  "Fuel Type": "Gasoline",
+  "Propulsion": "ICE",
+  "Population": 1,
+  "defaultPaintName1": "Black",
+  "defaultPaintName2": "White",
+  "defaultPaintName3": "Black",
+  "Configuration": "Police Crew Cab Supercharged 4x4 (A)",
+  "Description": "Full crew cab in black and white with a supercharged V8 and a bull bar. Four officers and two and a half tonnes of truck.",
+  "Drivetrain": "4WD",
+  "Transmission": "Automatic",
+  "Induction Type": "SC",
+  "Body Style": "Pickup",
+  "Power": 440,
+  "Torque": 790,
+  "Weight": 2640,
+  "0-60 mph": 6.4,
+  "Top Speed": 60,
+  "Value": 71000,
+  "Years": {
+    "min": 1994,
+    "max": 1999
+  },
+  "Weight/Power": 6.0
+}

@@ -1,0 +1,32 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Beam for Speed: the design system</title>
+<!-- Everything a screen is made of, on one page. Pictures: node dev_tests/page_shot.mjs dev_tests/design_preview.html out.png -->
+<script src="../policecommand/ui/modules/apps/BeamForSpeedStyle/style.js"></script></head><body style="margin:0;background:#0b0d10"><div id="p" class="bf"></div>
+<script>
+const S = BeamForSpeedStyle, { C } = S, F = "file:///C:/Program%20Files%20(x86)/Steam/steamapps/common/BeamNG.drive/ui/common/"
+document.head.append(Object.assign(document.createElement("style"), { textContent: S.CSS + `
+#p{width:1920px;height:1080px;padding:56px 64px;display:grid;grid-template-columns:repeat(4,418px);gap:36px 40px;align-content:start}
+#p h4{font:400 16px var(--text);color:var(--soft);margin:0 0 14px} .sw{display:grid;grid-template-columns:repeat(4,1fr);gap:8px} .sw div{height:64px;border-radius:8px;padding:8px 10px;font-size:14px;box-shadow:inset 0 0 0 1px var(--line)}
+.col{display:flex;flex-direction:column;gap:10px} .line{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row{display:flex;align-items:center;gap:14px;height:52px;padding:0 16px;border-radius:8px;background:var(--glass);font-size:19px} .row b{margin-left:auto;font:400 19px var(--strong)} .row.at{background:var(--ink);color:var(--on-ink)}
+.stage{background:linear-gradient(#24303c,#1a1f24)}` }))
+S.fonts(F, () => draw())
+const p = document.getElementById("p"), sw = (n, c, t, dark) => `<div style="background:${c};color:${dark ? "#0b0d10" : "#f4f6f8"}">${n}<br><span style="opacity:.75">${t}</span></div>`
+p.innerHTML = `
+<div style="grid-column:1/5;display:flex;align-items:flex-end;justify-content:space-between"><div class="bf-logo"><b>Beam for</b><strong>Speed</strong></div><div class="bf-sub">One family, one shape, one meaning for every colour</div></div>
+<div><h4>Colour: one job each</h4><div class="sw">${sw("Accent", C.accent, "do this", 1)}${sw("White", C.ink, "selected", 1)}${sw("Danger", C.danger, "against you", 1)}${sw("Caution", C.caution, "watch out", 1)}${sw("Good", C.good, "a gain", 1)}${sw("Ice", C.ice, "safe, nitrous", 1)}${sw("Panel", C.panel, "surface")}${sw("Raised", C.raised, "control")}</div></div>
+<div><h4>Type: Overpass, from road signs</h4><div class="col" style="gap:4px"><span style="font:400 72px/1 var(--strong)">195 <small style="font-size:23px;color:var(--soft)">km/h</small></span><span class="bf-title">Choose a car</span><span style="font-size:23px">Suspect is heading north</span><span>Hold to refuel, $42</span><span style="font-size:16px;color:var(--soft)">Villages, tight streets and a long coast road.</span></div></div>
+<div><h4>Buttons, tags, keys</h4><div class="col"><div class="line"><button class="bf-btn main">Start</button><button class="bf-btn">Change</button><button class="bf-btn at">Selected</button></div><div class="line"><button class="bf-btn main at">Start</button><button class="bf-btn bad at">Delete</button><button class="bf-btn off">Not now</button></div><div class="line"><span class="bf-tag">Beta</span><span class="bf-tag new">New record</span></div><div class="bf-keys"><span><kbd class="bf-key">Enter</kbd>Choose</span><span><kbd class="bf-key">Esc</kbd>Back</span></div></div></div>
+<div><h4>Rows</h4><div class="col"><div class="row">${S.svg("fuel")}<span>Way to a gas station</span><b>420 m</b></div><div class="row at">${S.svg("repair")}<span>Call the mechanic</span><b>$250</b></div><div class="row">${S.svg("race")}<span>Find a racer</span></div></div></div>
+<div style="grid-column:1/5"><h4>Icons: one set for the map, the phone and the garage</h4><div class="line" style="gap:22px">${Object.keys(S.ICON).filter(k => !["mechanic", "both", "dot"].includes(k)).map(k => `<span style="font-size:26px;text-align:center">${S.svg(k)}</span>`).join("")}</div></div>
+<div style="grid-column:1/5"><h4>Over the game</h4><canvas id="c" class="stage" width="1792" height="300" style="border-radius:14px"></canvas></div>`
+function draw() {
+  const c = document.getElementById("c").getContext("2d"); c.clearRect(0, 0, 1792, 300)
+  S.panel(c, 40, 40, 520, 68); S.text(c, "6", 76, 81, 38, C.ink, "center", S.FACE.strong); S.text(c, "Pursuit", 116, 66, 20, C.ink, "left", S.FACE.strong); S.text(c, "5 units", 540, 66, 17, C.soft, "right")
+  for (let i = 0; i < 10; i++) { S.rr(c, 116 + i * 42.8, 80, 38.8, 8, 4); c.fillStyle = i < 6 ? (i < 3 ? C.ink : i < 7 ? C.caution : C.danger) : C.ghost; c.fill() }
+  S.panel(c, 40, 140, 360, 60); let x = 64; x += S.text(c, "Hold ", x, 177, 21) + 18; const w = S.key(c, "T", x, 170, 30, true); S.text(c, "to refuel, $42", x + w / 2 + 10, 177, 21)
+  S.panel(c, 620, 40, 330, 96); S.icon(c, "race", 648, 68, 22, C.accent); S.text(c, "Sprint", 668, 75, 21, C.ink, "left", S.FACE.strong); S.digits(c, "$340", 930, 75, 19, C.ink, "right"); S.text(c, "Be first at the finish", 640, 102, 17, C.soft); S.bar(c, 640, 116, 290, 6, .6, C.accent)
+  S.text(c, "$", 1160, 80, 34, C.ink, "right", S.FACE.strong); S.digits(c, "12,480", 1165, 80, 34); S.digits(c, "+250", 1165, 110, 20, C.good)
+  S.rr(c, 1340, 40, 150, 44, 22); c.fillStyle = C.glass; c.fill(); S.icon(c, "fuel", 1366, 62, 22); S.text(c, "Fuel", 1386, 69, 18)
+}
+draw()
+</script></body></html>

@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Police chase display: preview</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0e12; overflow: hidden; font-family: "Segoe UI", sans-serif; }
+  #scene, #hud { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #hud { pointer-events: none; }
+  #panel { position: absolute; right: 12px; top: 90px; width: 196px; padding: 10px; background: rgba(20,24,30,.92); color: #dfe6ec; font-size: 13px; border-radius: 6px; }
+  #panel button { width: 100%; margin: 2px 0; padding: 4px 8px; background: #2a323c; color: #eef3f7; border: 0; border-radius: 4px; text-align: left; cursor: pointer; font-size: 13px; }
+  #panel button:hover { background: #3a4654; } #panel button.on { background: #d8621b; }
+  #panel .row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; } #panel .row button { text-align: center; padding: 5px 0; }
+  #panel h4 { margin: 8px 0 3px; font-size: 11px; color: #93a1ae; font-weight: 600; }
+  body.clean #panel { display: none; }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="hud"></div>
+<div id="panel"></div>
+<!-- the very same file the game loads -->
+<script>document.write(`<script src="${new URLSearchParams(location.search).get("apps") || "../policecommand/ui/modules/apps"}/BeamForSpeedStyle/style.js"><\/script>`)</script>
+<script>document.write(`<script src="${new URLSearchParams(location.search).get("apps") || "../policecommand/ui/modules/apps"}/PoliceChaseHud/hud.js"><\/script>`)</script>
+<script>document.write(`<script src="${new URLSearchParams(location.search).get("apps") || "../policecommand/ui/modules/apps"}/BeamForSpeedHud/hud.js"><\/script>`)</script>
+<script src="../policecommand/ui/modules/apps/BeamForSpeedHud/result.js"></script>
+<script src="../policecommand/ui/modules/apps/BeamForSpeedHud/loading.js"></script>
+<script src="bfs_examples.js"></script>
+<script>
+// A made-up chase that sends what lib/hudFeed.lua would send. Open the file, press the buttons; H hides them.
+// For pictures: hud_preview.html?scene=emp&heat=7&day=1&clean=1&mph=1
+const q = new URLSearchParams(location.search), num = (k, d) => (q.has(k) ? Number(q.get(k)) : d)
+const { sin, cos, max, min } = Math
+if (q.has("clean")) document.body.classList.add("clean")
+const hud = PoliceChaseHud.create(document.getElementById("hud"), { fonts: q.get("fonts") || "file:///C:/Program%20Files%20(x86)/Steam/steamapps/common/BeamNG.drive/ui/common/" })
+let mph = q.has("mph"), day = q.has("day")
+hud.units(mph ? "imperial" : "metric")
+if (q.has("fx")) hud.fx(Number(q.get("fx")))
+// points=1250: freeplay with points. Beam for Speed on top of it: car=0 in the address leaves it out (a police chase without the mode)
+const mode = q.get("car") === "0" ? null : BeamForSpeedHud.create(document.getElementById("hud"), { fonts: q.get("fonts") || "file:///C:/Program%20Files%20(x86)/Steam/steamapps/common/BeamNG.drive/ui/common/" })
+// res=escaped|busted|fined|race|lost|huge|empty: the page with the result. load=1: the loading screen
+const FONTS = "file:///C:/Program%20Files%20(x86)/Steam/steamapps/common/BeamNG.drive/ui/common/", X = window.BFS_EXAMPLES
+const page = mode && BeamForSpeedResult.create(document.getElementById("hud"), { fonts: FONTS, onShown: yes => hud.result(yes) })
+if (q.has("res")) setTimeout(() => page.feed({ on: true, ...X.results[q.get("res")] }), 700)
+const loading = q.has("load") && BeamForSpeedLoading.create(document.getElementById("hud"), { fonts: FONTS })
+if (mode) mode.units(mph ? "imperial" : "metric")
+// the road: heading as a function of the distance
+const track = [[0, 0, 0]]
+for (let i = 1; i < 9000; i++) { const p = track[i - 1], s = i * 5, h = 0.55 * sin(s / 210) + 0.75 * sin(s / 530 + 1) + 0.3 * sin(s / 97); track.push([p[0] + sin(h) * 5, p[1] + cos(h) * 5, h]) }
+function road(s, side = 0) {
+  const f = max(0, s) / 5, i = min(track.length - 2, Math.floor(f)), t = f - i, a = track[i], b = track[i + 1], h = a[2] + (b[2] - a[2]) * t
+  return { x: a[0] + (b[0] - a[0]) * t + cos(h) * side, y: a[1] + (b[1] - a[1]) * t - sin(h) * side, h }
+}
+function streets(s) { // the main road, side streets, and small blocks here and there
+  const out = [], line = (x, y, h, len, bend, kind) => { for (let k = 0; k < len; k++) { const nx = x + sin(h) * 26, ny = y + cos(h) * 26; out.push(x, y, nx, ny, kind); x = nx; y = ny; h += bend } return [x, y, h] }
+  for (let i = Math.floor(max(0, s - 700) / 20); i < (s + 700) / 20; i++) { const a = road(i * 20), b = road(i * 20 + 20); out.push(a.x, a.y, b.x, b.y, 2) }
+  for (let i = Math.floor(max(0, s - 700) / 130); i < (s + 700) / 130; i++) {
+    const a = road(i * 130 + 40), side = i % 2 ? 1 : -1, kind = i % 3 ? 1 : 0
+    const [x, y, h] = line(a.x, a.y, a.h + side * (1.2 + 0.4 * sin(i * 7)), 4, side * -0.1, kind)
+    line(x, y, h, 5, side * -0.1, kind); if (kind) line(x, y, h + side * 1.5, 5, 0.1, 1)
+  }
+  return out.map(Math.round)
+}
+
+const NAMES = ["", "Routine stop", "Fleeing suspect", "Reckless driver", "Dangerous driver", "Full pursuit", "Major pursuit", "Public danger", "All units", "Top priority", "Everything we have"]
+const S = { t: num("time", 161), s: 900, s0: 900, v: 46, heat: num("heat", 6), part: 0.35, scene: q.get("scene") || "pursuit", since: 0, rpm: 5200, news: [], newsId: 0, radio: null, radioId: 0, down: 2, cond: 0.72 }
+const say = (who, text) => { S.radio = { id: ++S.radioId, who, text } }
+const add = (why, p) => S.news.push({ id: ++S.newsId, why, p, at: S.t })
+
+const SCENES = {
+  pursuit: ["Pursuit", () => { say("Alpha 1", "Suspect is heading north, I am right behind."); add("wrong way", 2); add("ran into Alpha 2", 8) }],
+  far: ["Cars far away", () => say("Alpha 1", "Falling behind, still on this road.")],
+  ram: ["Ram from behind", () => say("Alpha 2", "Going in to ram.")],
+  pitl: ["PIT from the left", () => say("Alpha 1", "Alpha 3, set up a PIT.")],
+  pitr: ["PIT from the right", () => say("Alpha 1", "Alpha 2, set up a PIT.")],
+  fast: ["Closing in fast", () => {}],
+  empsoon: ["EMP right behind", () => say("Alpha 2", "EMP is ready, going for the bump.")],
+  emp: ["Hit by the EMP", () => say("Alpha 2", "EMP on target. The suspect has no power.")],
+  grappler: ["Grappler aims", () => say("Bravo 1", "Ready with the grappler.")],
+  hooked: ["Grappler has a wheel", () => say("Bravo 1", "Net is on. Braking.")],
+  block: ["Roadblock ahead", () => say("Command", "All units, the roadblock is set. Keep the suspect on this road and stay clear of the right lane.")],
+  both: ["Roadblock with spikes", () => {}],
+  spikes: ["Spikes ahead", () => {}],
+  damaged: ["Car badly damaged", () => { S.cond = 0.19; }],
+  losing: ["Losing them", () => {}],
+  searching: ["Searching", () => say("Command", "Lost sight of the suspect. Spread out and search.")],
+  cooldown: ["Cooldown", () => {}],
+  hide: ["Hide and seek", () => say("Command", "Lost sight of the suspect. Spread out and search.")],
+  lookout: ["Search area", () => say("Command", "Lost sight of the suspect. Spread out and search.")], lookoutfar: ["Search area far away", () => {}],
+  dens: ["Hideouts", () => {}], densfar: ["Hideouts far away", () => {}], denin: ["In a hideout", () => {}], rammer: ["The heavy one from ahead", () => {}],
+  spotted: ["Caller spotted you", () => say("Command", "A caller has spotted the suspect, all units head there.")],
+  busting: ["Being arrested", () => say("Alpha 1", "Suspect has stopped. Boxing in.")],
+  busted: ["Busted (arrest, then the end)", () => say("Alpha 1", "Suspect is in custody.")],
+  escaped: ["Escaped", () => {}],
+  idle: ["No chase", () => {}],
+  away: ["Escaped, the drive goes on", () => {}],
+  boost: ["Nitrous, low fuel, flat tyre", () => {}],
+  waiter: ["Interceptor waits ahead", () => {}],
+  warn: ["Many warnings", () => say("Alpha 1", "Alpha 3, get ready. We take the suspect at the bridge.")],
+  garage: ["Repair garage", () => {}], garagepoor: ["Repair garage, no money", () => {}],
+  pick: ["Picking directions", () => {}], swap: ["Picking a power", () => {}], places: ["Places around, 3 pumps", () => {}],
+  quick: ["300 km/h", () => {}], quicknos: ["300 km/h with nitrous", () => {}], powers: ["Powers", () => say("Bravo 1", "He is dropping something, watch out.")],
+  ...Object.fromEntries(Object.keys(X.task).map(k => [k, ["Life: " + k, () => {}]])),
+  job: ["Job, alerts", () => {}], broken: ["Everything lit", () => {}], old: ["Old field names", () => {}],
+}
+let sentRoads = -1e9, sentRoute = -1e9
+function go(name) {
+  S.scene = name; S.since = 0; S.s0 = S.s; S.ended = false; S.cond = num("cond", 0.72); S.news = []
+  hud.reset(); sentRoads = sentRoute = -1e9
+  SCENES[name][1]()
+  document.querySelectorAll("#panel button[data-s]").forEach(b => b.classList.toggle("on", b.dataset.s === name))
+}
+
+const CHASING = { stop: 1, stoplong: 1, combochase: 1, ask: 1, convoy: 1, racechase: 1 }
+const CALM = { ...Object.fromEntries(Object.keys(X.task).filter(k => !CHASING[k]).map(k => [k, 1])), pick: 1, swap: 1, places: 1, quick: 1, quicknos: 1, idle: 1, away: 1, boost: 1, garage: 1, garagepoor: 1, job: 1, broken: 1, old: 1 }
+const ALERTS = { warn: ["SPIKES AHEAD", "Right side, 300 m", "danger"], block: ["ROADBLOCK AHEAD", null, "danger"], job: ["DELIVERED", "+$1,240", "good"], boost: ["FUEL LOW", "Next pump 420 m", "bad"], searching: ["THEY LOST YOU", "Stay out of sight", "info"] }
+const alertOf = () => { const a = ALERTS[S.scene]; return a && S.since > 0.3 ? { n: S.scene, text: a[0], sub: a[1] || undefined, tone: a[2] } : undefined }
+function modeFeed() { // what beamforspeed/main.lua sends
+  const c = S.scene, at = (ds, side) => { const p = road(S.s + ds, side); return { x: p.x, y: p.y } }
+  if (c === "old") return { on: true, money: 12480, nitro: 0.6, push: false, full: 0.1, warn: "low", word: "DRIFT", arrows: [{ kind: "fuel", dist: 1240, angle: 0.8 }], noteId: 3, note: S.since > 0.3 ? "You got away: $900" : undefined }
+  const d = { on: true, key: "t", money: 12480, nitro: { left: 0.78, on: false, blocked: false, word: "DRIFT" }, fuel: { left: 0.64, electric: false, low: false },
+    lamps: { engine: 0, oil: false, coolant: false, battery: false, brakes: false, handbrake: false, lights: 1, abs: false, tc: false, left: false, right: false, door: false },
+    tyres: { fl: 0, fr: 0, rl: 0, rr: 0 }, parts: { tyres: 0, engine: 0, drive: 0.05, body: 0.12 }, arrows: {}, progress: 0, fade: 0,
+    marks: [{ kind: "fuel", ...at(420, 180) }, { kind: "repair", ...at(-350, -260) }, { kind: "spray", ...at(900, -700) }, { kind: "fuel", ...at(-1900, 400) }] }
+  if (X.task[c]) { Object.assign(d, X.task[c](S.since)); d.marks.push({ kind: "race", ...at(640, 20), name: "Finish" }, { kind: "event", ...at(150, 60), name: "Breakdown" }, { kind: "patrol", ...at(-120, -40) }, { kind: "patrol", ...at(500, 90) }); if (c === "paidjob") d.job = { kind: "Hot delivery", goal: "Deliver", left: 143, dist: 1240 } }
+  d.v = S.v
+  if (LOOK[c] && c.startsWith("den")) { const D = (ds, side, r, inside) => { const p = road((inside ? S.s : S.s0) + ds, side); return { kind: "hideout", x: p.x, y: p.y, r, inside } }; d.marks = d.marks.concat(c === "denin" ? [D(6, 4, 45, true), D(420, 260, 40)] : c === "densfar" ? [D(620, 90, 45), D(660, 210, 40), D(-300, -420, 50)] : [D(110, 70, 40), D(-60, -130, 45), D(520, -330, 40)]) }
+  if (q.has("free")) { d.free = true; d.money = 1000000 }
+  if (q.has("points")) { d.free = true; d.unit = "points"; d.money = num("points", 1250) } // freeplay since Round W
+  if (q.has("law")) d.law = S.since > 0.4 ? { n: 5, text: "Ran a red light", seen: q.get("law") === "police", by: q.get("law") === "none" ? undefined : q.get("law") } : { n: 4, text: "x" }
+  if (q.has("phone") && S.since > 0.3) d.phone = X.phone(q.get("phone"), S.since)
+  if (q.has("fade")) d.fade = min(num("fade", 1), S.since)
+  if (c === "idle") Object.assign(d.nitro, { word: "" })
+  if (q.has("city")) { // Round K: patrol cars with their range, where the camera looks, and with risk=0..1 something they may come after you for
+    const cop = (id, ds, side, sees, range) => { const p = road(S.s + ds, side); return { kind: "patrol", id, x: p.x, y: p.y, vx: sin(p.h) * S.v, vy: cos(p.h) * S.v, range, sees } }, near = num("risk", 0)
+    d.marks = d.marks.concat([cop(1, near >= 1 ? 72 : 118, 22, near > 0 || q.has("sees"), 100), cop(2, -150, -95, false, 100), cop(3, 40, -120, false, 0)])
+    d.look = road(S.s).h + num("look", 0.5) + 0.15 * sin(S.t); if (near > 0) d.risk = { text: "Speeding", near }; if (q.has("beeps")) d.beeps = num("beeps", 0.4)
+  }
+  if (c === "pick" || q.has("route")) { // a tap every 1.3 s, the bar runs down in 3 s
+    const G = [["fuel", "Gas station", 420], ["repair", "Repair garage", 1260], ["spray", "Paint shop", 2380], ["job", "Job", 760], ["off"]], n = Math.floor(S.since / 1.3), it = k => { const g = G[k % 5]; return { kind: g[0], name: g[1], dist: g[2] } }
+    if (S.since > 0.2) d.route = { n: n + 1, now: it(n), next: it(n + 1), left: max(0, 1 - (S.since % 1.3) / 3) }
+  }
+  if (c === "places") d.marks = [{ kind: "fuel", ...at(90, 30) }, { kind: "fuel", ...at(108, 34) }, { kind: "fuel", ...at(126, 38) }, { kind: "repair", ...at(-60, 185) }, { kind: "spray", ...at(20, -262) }, { kind: "job", ...at(700, 0) }]
+  if (c === "quicknos") { d.nitro.on = true; d.nitro.left = 0.62; d.nitro.word = "" }
+  if (c !== "old" && !c.startsWith("garage") && q.get("powers") !== "0") { // the four there are, as beamforspeed/lib/powers.lua sends them: ready counts towards the next one
+    const part = Math.floor(((S.since * 0.05 + 0.3) % 1) * 50) / 50, swap = c === "swap" || c === "powers" || q.has("swap"), n = swap ? Math.max(0, Math.floor((S.since - 0.3) / 0.9)) : 0
+    d.powersKey = "y"; d.powersNextKey = "u"; d.powersN = swap && S.since > 0.3 ? Math.min(n, num("taps", 99)) + 1 : 0
+    d.powers = [{ id: "oil", name: "Oil", icon: "oil", ready: 1, count: 2, max: 2 }, { id: "smoke", name: "Smoke", icon: "smoke", ready: part, count: 1, max: 2, on: c === "powers" }, { id: "jammer", name: "Jammer", icon: "jammer", ready: part, count: 0, max: 1 }, { id: "pulse", name: "Pulse", icon: "pulse", ready: 1, count: 1, max: 1 }]
+    const k = (num("sel", 0) + d.powersN) % 4; d.powers.forEach((p, i) => { p.pick = i === k })
+  }
+  if (q.has("controls")) { // the switches of the car, as vehicle beamforspeed/controls.lua says them. controls=1..7 how many, sw= which one is picked
+    const all = [["ESC", "Sport", ""], ["ABS", "Off", "off"], ["DRIVE", "4WD", "on"], ["RANGE", "High", ""], ["DIFF F", "Open", ""], ["DIFF R", "Locked", "on"], ["LAUNCH", "Off", ""]]
+    d.controls = all.slice(0, num("controls", 4)).map((p, i) => ({ id: p[0], name: p[0], state: p[1], tone: p[2], pick: i === num("sw", 1) })); d.controlsKey = "rbracket"; d.controlsNextKey = "lbracket"
+  }
+  if (q.has("event")) d.alert = { n: 900, kind: "event", tone: "info", title: ["Drunk driver", "Cash van", "Breakdown"][num("event", 0)], text: ["This driver is drunk and all over the road. Stop him before he hits somebody: get in his way or ram him", "RAM IT TO ROB IT", "SOMEBODY NEEDS A PUSH"][num("event", 0)], sub: q.has("far") ? "420 m ahead" : undefined }
+  if (q.has("pump")) { // at a pump. pump = how long he has held the key at the start (s), run = it goes on, full, broke, kwh, nofree
+    const s = num("pump", 0) + (q.has("run") ? S.since : 0), full = q.has("fullup") || 0.31 + s * 0.05 >= 1, part = full ? 1 : 0.31 + s * 0.05, L = Math.round((part - 0.31) * 62 * 10) / 10
+    Object.assign(d.fuel, { left: part, title: q.has("kwh") ? "Charging" : "Gas station", part, litres: L, cost: L * 1.6, price: 1.6, key: "T", on: q.has("run") && !full, full, broke: q.has("broke"), electric: q.has("kwh") })
+    d.prompt = "Hold {key} to refuel, $68"; d.can = true
+  }
+  if (d.race && q.has("quit")) d.race.quit = { key: "T", part: num("quit", 0) }
+  if (c === "job") { d.job = { kind: "Hot delivery", goal: "Deliver", left: 143, dist: 1240 }; d.marks.unshift({ kind: "goal", ...at(640, 40) }, { kind: "job", ...at(-200, 300) }); d.lamps.left = Math.floor(S.t * 3) % 2 === 0; d.prompt = "Hold {key} to accept, $1240"; d.can = true; d.progress = 0.4 }
+  if (c === "boost") { d.nitro.on = true; d.nitro.left = 0.46; d.fuel = { left: 0.09, low: true }; d.tyres.rl = 1; d.parts = { tyres: 0.25, engine: 0.2, drive: 0.1, body: 0.3 }; d.lamps.engine = 1; d.lamps.lights = 2 }
+  if (c === "broken") { for (const k in d.lamps) d.lamps[k] = true; d.lamps.engine = 2; d.tyres = { fl: 2, fr: 1, rl: 0, rr: 1 }; d.parts = { tyres: 0.7, engine: 0.9, drive: 0.5, body: 0.75 }; d.nitro = { left: 0.3, blocked: true }; d.fuel = { left: 0.03, electric: true, low: true } }
+  if (c === "warn") { d.nitro.on = true; d.nitro.left = 0.6; d.parts.body = 0.4; d.tyres.fr = 1 }
+  if (c.startsWith("garage")) {
+    const poor = c === "garagepoor"; d.money = poor ? 190 : 12480; d.parts = { tyres: 0.5, engine: 0.4, drive: 0.1, body: 0.55 }; d.tyres = { fl: 1, fr: 0, rl: 0, rr: 1 }; d.lamps.engine = 1; d.lamps.handbrake = true; d.marks = []
+    d.menu = { title: "Repair garage", pick: poor ? 1 : 2, rows: [["Tyres", 180, "2 flat"], ["Engine", 1450, "Worn, less power"], ["Gearbox and brakes", 320, "Light damage"], ["Body", 900, "Dented"], ["Everything", 2600, "Like new"]].map(r => ({ name: r[0], price: r[1], hint: r[2], can: d.money >= r[1] })) }
+    d.progress = poor ? 0 : 0.45
+  }
+  return d
+}
+
+const LOOK = { lookout: 1, lookoutfar: 1, dens: 1, densfar: 1, denin: 1 }
+const unit = (id, n, ds, side, v, s, big) => ({ id, n, ds, side, v, s: s || "chase", big })
+function build() {
+  if (CALM[S.scene]) {
+    const me = road(S.s, 1.6)
+    if (Math.abs(S.s - sentRoads) > 180) { sentRoads = S.s; hud.roads(streets(S.s)) }
+    return { v: 1, on: true, idle: true, st: "idle", t: S.t, bust: 0, esc: 0, units: {}, blocks: {}, news: {}, warn: {}, count: { on: 0, down: 0, coming: 0 }, cond: S.scene === "broken" ? 0.2 : S.scene === "boost" ? 0.7 : 0.88, me: { x: me.x, y: me.y, h: me.h, v: S.v, vx: sin(me.h) * S.v, vy: cos(me.h) * S.v }, alert: alertOf() }
+  }
+  const c = S.scene, T = S.since, stopped = c === "busting" || c === "busted", hidden = c === "searching" || c === "cooldown" || c === "hide" || LOOK[c]
+  const me = road(S.s, 1.6), part = k => (T * k) % 1
+  const from = (k, l, ds, side, id) => { const p = road(S.s + ds, side); return { k, l, id, d: Math.round(Math.hypot(ds, side)), a: PoliceChaseHud.bearing(me.x, me.y, me.h, p.x, p.y) } }
+  const us = [unit(1, "Alpha 1", -19 + 2 * sin(S.t), -1.5, S.v), unit(2, "Alpha 2", -33, 1.8, S.v), unit(3, "Alpha 3", -52, -1.2, S.v), unit(4, "Bravo 1", -96, 1, S.v, "chase", 1), unit(5, "Bravo 2", 210, 2, 20, "block")]
+  const d = { v: 1, on: true, paused: false, t: S.t, st: "pursuit", bust: 0, esc: 0, blocks: [], news: S.news.filter(n => S.t - n.at < 7), count: { on: 5, down: S.down, coming: 1 }, cond: S.cond }
+  if (c === "ram" || c === "fast") { const g = 14 - 12 * part(0.35); us[0].ds = -4.8 - g; us[0].side = 1.2; d.threat = { k: c, n: "Alpha 1", d: g, c: 8.6, side: 0, ph: g < 8 ? "now" : "soon", lv: 1 - g / 25 } }
+  if (c === "pitl" || c === "pitr") { const k = c === "pitl" ? -1 : 1, g = 1 + 5 * (1 - part(0.4)); us[0].ds = -3.5 - g * 0.6; us[0].side = 1.6 + k * 2.6; d.threat = { k: "pit", n: "Alpha 1", d: g, c: 3.2, side: k, ph: g < 4 ? "now" : "soon", lv: 0.8 } }
+  if (c === "empsoon") { us[0].ds = -11; us[0].side = 1.4; d.threat = { k: "emp", n: "Alpha 1", d: 6.2 - 3 * part(0.3), c: 2.5, side: 0, ph: "soon", lv: 0.5 } }
+  if (c === "emp") { us[0].ds = -8; us[0].side = 1.5; const left = max(0, 2 - T); if (left > 0) d.zap = { left, total: 2 } }
+  if (c === "grappler") { us[3].ds = -10.5; us[3].side = 1; us[0].ds = -22; d.threat = { k: "grappler", n: "Bravo 1", d: 5.4, c: 0.4, side: 0, ph: "soon", lv: min(1, T / 1.2) } }
+  if (c === "hooked") { us[3].ds = -9; us[3].side = 2.6; d.threat = { k: "hooked", n: "Bravo 1", d: 4.1, c: 0, side: 1, ph: "now", lv: num("lv", max(0, 1 - T / 6)), wheel: "RR", tip: q.get("tip") || ["WEAVE", "NITROUS", "FLOOR IT"][Math.floor(T / 2) % 3] } }
+  if (c === "block" || c === "both" || c === "spikes") {
+    const at = S.s0 + 360, dist = at - S.s, p = road(at); d.warn = dist > 4 ? [from(c === "spikes" ? "spikes" : "block", max(0, 1 - dist / 400), dist, 0)] : []
+    d.blocks = [{ k: c, x: p.x, y: p.y, h: p.h, w: 5.5 }]; if (dist > 4) d.ahead = { k: c, d: Math.round(dist), eta: dist / S.v }
+    us[4].ds = dist; us[4].side = 0; if (dist < -120) S.s0 = S.s
+  }
+  if (c === "warn") { us[1].ds = -14; us[1].side = 4; us[2].ds = 6; us[2].side = -40; d.warn = [from("ram", 0.8, -14, 4, 2), from("emp", 0.55, -19, -1.5, 1), from("spikes", 0.45, 300, 3), from("side", 0.6, 60, 55), from("chaser", 0.3, 160, -90)] }
+  if (c === "waiter") { const p = road(S.s + 95, 2), w = q.get("as") === "new" ? "chaser" : "block"; d.blocks = [{ k: w, x: p.x, y: p.y, h: p.h, w: 5.5 }]; us[4].ds = 95; us[4].side = 2; d.warn = [from("chaser", 0.6, 95, 2)]; if (w === "block") d.warn.push(from("block", 0.7, 95, 2)) }
+  if (d.threat) d.warn = [{ k: { emp: "emp", grappler: "grapple", hooked: "grapple" }[d.threat.k] || "ram", l: d.threat.ph === "now" ? 1 : 0.6, id: { "Alpha 1": 1, "Bravo 1": 4 }[d.threat.n], a: 3, d: d.threat.d }]
+  d.alert = alertOf()
+  if (c === "far") [-150, -240, -420, -900].forEach((ds, i) => { us[i].ds = ds; us[i].side = [0, 60, 0, 300][i] })
+  if (c === "losing") { d.st = "losing"; us.forEach((u, i) => { u.ds = u.ds - 110 - 20 * i }) }
+  if (hidden || c === "spotted") {
+    d.st = c === "hide" || LOOK[c] ? "searching" : c; d.esc = c === "searching" || c === "hide" || LOOK[c] ? min(0.75, 0.22 + T * (c === "denin" ? 0.05 : 0.02)) : c === "cooldown" ? min(1, 0.78 + T * 0.02) : 0.4; d.escIn = Math.ceil(60 * (1 - d.esc))
+    us.forEach((u, i) => { u.ds = [-90, 130, -150, 170, -210][i]; u.side = [40, -55, -70, 45, 20][i]; u.turn = i * 1.3 + T * 0.25; u.s = "chase" })
+  }
+  if (LOOK[c] && T > num("lost", 0)) { // where they lost the car, and how far they look
+    const far = c === "lookoutfar", p = road(S.s0 - (far ? 900 : c === "lookout" ? 95 : 330), far ? 200 : 30); d.lookout = { x: p.x, y: p.y, r: num("r", c === "lookout" ? 150 : 260) + T * 3 }
+    d.search = { sus: num("sus", 0.12) }
+  }
+  if (c === "rammer") { const ds = max(-60, num("ds", 300) - T * num("rush", 40)); us.push(Object.assign(unit(12, "Alpha 5", ds, -2.4, 40), { turn: Math.PI, ram: true, fast: 40 })); if (ds > 0) d.warn = [Object.assign(from("rammer", min(1, max(0.1, 1 - ds / 330)), ds, -2.4, 12), { eta: ds / 80 })] }
+  if (c === "hide") { // sus=0.6 in the address holds the meter there
+    const sus = num("sus", max(0, min(1, 0.5 + 0.7 * sin(T * 0.7 - 1.2)))), p = road(S.s0 - 30, 25)
+    d.search = { sus, x: p.x, y: p.y, r: 190, by: sus > 0.03 ? "Alpha 2" : undefined }
+    us[1].ds = 62; us[1].side = 14; us[1].turn = Math.PI - 0.1 + 0.25 * sin(T); us.forEach((u, i) => { u.see = [90, 90, 70, 110, 90][i]; u.fan = 0.52 })
+  }
+  if (stopped) {
+    d.st = c; d.bust = c === "busted" ? 1 : min(0.96, 0.25 + T * 0.09)
+    us[0].ds = -6.5; us[0].side = 1.2; us[1].ds = 5.8; us[1].side = 0.6; us[1].turn = 0.6; us[2].ds = -2; us[2].side = 5; us[3].ds = -14; us[4].ds = -26; us[4].s = "chase"
+  }
+  if (!d.blocks.length) us.splice(4, hidden || stopped ? 0 : 1) // hudFeed.lua keeps cars at a roadblock secret until it is announced
+  d.units = us.map(u => { const p = road(S.s + u.ds, u.side); return { id: u.id, n: u.n, s: u.s, x: p.x, y: p.y, h: p.h + (u.turn || 0), v: u.fast || (stopped || u.s === "block" || u.turn ? 0 : u.v), big: u.big, ram: u.ram, see: u.see, fan: u.fan } })
+  if (c === "pursuit" || c === "damaged") { const p = road(S.s0 + 60, 6); d.units.push({ id: 9, n: "Alpha 4", s: "out", x: p.x, y: p.y, h: 1, v: 0 }) }
+  if (c === "hide") d.count = { on: 5, down: S.down, coming: 0 }
+  const sees = !hidden && c !== "losing", a = road(S.s + (hidden ? -260 : 95), hidden ? 120 : -34)
+  if (S.heat >= 7) d.air = { x: a.x, y: a.y, h: a.h + 0.4 * sin(S.t), sees }
+  d.me = { x: me.x, y: me.y, h: me.h, v: S.v, vx: sin(me.h) * S.v, vy: cos(me.h) * S.v }
+  d.heat = { l: S.heat, top: Math.max(S.heat, num("top", S.heat)), p: S.part, tr: 1, n: NAMES[S.heat] }
+  if (S.radio) d.radio = S.radio
+  if (S.t - sentRoute > 0.5) { sentRoute = S.t; d.route = []; for (let k = -10; k < 330; k += 14) { const r = road(S.s + k); d.route.push(r.x, r.y) } }
+  if (Math.abs(S.s - sentRoads) > 180) { sentRoads = S.s; hud.roads(streets(S.s)) }
+  return d
+}
+
+let lastT = 0, feedIn = 0
+function step(dt) {
+  S.t += dt; S.since += dt
+  const stop = S.scene === "busting" || S.scene === "busted" || S.scene.startsWith("garage"), slow = S.scene === "hide", zapped = S.scene === "emp" && S.since < 2
+  S.v += ((stop ? 0 : zapped ? 24 : slow ? 9 : q.has("v") ? num("v") / 3.6 : S.scene.startsWith("quick") ? 83 : 46 + 12 * sin(S.t * 0.4)) - S.v) * min(1, dt * (stop ? 4 : 0.8)); if (S.v < 0.05) S.v = 0
+  S.s += S.v * dt; if (S.s > 40000) S.s = S.s0 = 900
+  S.part = (S.part + dt * 0.012) % 1
+  const g = max(1, min(6, Math.ceil(S.v / (S.scene.startsWith("quick") ? 17 : 12))))
+  S.rpm += ((zapped ? 0 : 900 + (S.v > 1 ? 6900 * min(1, ((S.v % 12) / 12) * 0.55 + 0.4) : 0)) - S.rpm) * min(1, dt * 7)
+  hud.streams({ engineInfo: [800, 7800, 0, 0, S.rpm, S.v < 1 ? 0 : g, 0, 0, 0, 0, 0, 30, 60, "manual"], electrics: q.has("nostream") ? { wheelspeed: 99 } : { airspeed: S.v, wheelspeed: S.v * 1.7 } }) // the wheels spin: nobody may see that
+  feedIn -= dt
+  if (feedIn > 0) return
+  feedIn = 0.05
+  if (loading) loading.feed(X.load(S.since))
+  if (mode) { const f = modeFeed(); hud.car(f); mode.feed(f); mode.chase(!CALM[S.scene]) }
+  if (S.scene === "busted" && S.since > num("end", 1.2)) { if (!S.ended) { S.ended = true; hud.feed({ on: false, how: "busted", t: S.t, level: S.heat, top: num("top", S.heat), down: S.down }) } }
+  else if (S.scene === "away") { if (!S.ended) { S.ended = true; S.scene = "pursuit"; hud.feed(build()); S.scene = "away"; hud.feed({ on: false, how: "escaped", t: S.t, level: S.heat, top: S.heat, down: S.down }) } hud.feed(build()) }
+  else if (S.scene !== "escaped") hud.feed(build())
+  else if (!S.ended) { hud.feed(build()); S.ended = true; hud.feed({ on: false, how: "escaped", t: S.t, level: S.heat, top: num("top", S.heat), down: S.down }) }
+}
+
+// ----- something like a game picture behind it
+const sc = document.getElementById("scene")
+function paint() {
+  const W = innerWidth, H = innerHeight; if (sc.width !== W || sc.height !== H) { sc.width = W; sc.height = H }
+  const c = sc.getContext("2d"), hz = H * 0.44, bend = (road(S.s + 90).h - road(S.s).h) * W * 0.35
+  const fall = (y0, y1, a, b) => { const g = c.createLinearGradient(0, y0, 0, y1); g.addColorStop(0, a); g.addColorStop(1, b); return g }
+  c.fillStyle = day ? fall(0, hz, "#7fb0dc", "#e9eef0") : fall(0, hz, "#0a1018", "#27303a"); c.fillRect(0, 0, W, hz)
+  for (let i = 0; i < 46; i++) {
+    const x = ((i * 173) % 1000) / 1000 * W * 1.2 - W * 0.1 - bend * 0.2, h = H * (0.05 + ((i * 37) % 23) / 130)
+    c.fillStyle = day ? (i % 2 ? "#a7b2a4" : "#8c9a8b") : i % 2 ? "#10161d" : "#151c24"; c.fillRect(x, hz - h, W * 0.04, h)
+    if (!day) { c.fillStyle = "rgba(255,190,110,.35)"; for (let k = 0; k < 6; k++) c.fillRect(x + ((k * 31) % 50) / 60 * W * 0.035, hz - h + ((k * 47) % 70) / 80 * h, 3, 3) }
+  }
+  c.fillStyle = day ? fall(hz, H, "#a9ad92", "#8f9a72") : fall(hz, H, "#161b1f", "#0d1114"); c.fillRect(0, hz, W, H - hz)
+  const X = (u, z) => W / 2 + u * W * 0.62 / z + bend * (1 - 1 / (1 + (z - 1) * 0.3)), Y = z => hz + (H - hz) * 1.12 / z
+  c.fillStyle = day ? fall(hz, H, "#b9babb", "#8d8f92") : fall(hz, H, "#262c32", "#1a1e22")
+  c.beginPath(); for (let z = 1; z < 60; z *= 1.15) c.lineTo(X(-1.1, z), Y(z)); for (let z = 60; z >= 1; z /= 1.15) c.lineTo(X(1.1, z), Y(z)); c.fill()
+  c.fillStyle = day ? "#fff" : "#8c7a42"
+  for (let k = 0; k < 26; k++) { const z0 = 1 + k * 0.9 - (S.s / 9 % 1) * 0.9, z1 = z0 + 0.35; if (z0 < 1) continue; c.beginPath(); c.moveTo(X(-0.02, z0), Y(z0)); c.lineTo(X(0.02, z0), Y(z0)); c.lineTo(X(0.02, z1), Y(z1)); c.lineTo(X(-0.02, z1), Y(z1)); c.fill() }
+  for (const s of [-1.02, 1.02]) { c.strokeStyle = day ? "#f4f4f4" : "#6d7780"; c.lineWidth = H / 360; c.beginPath(); for (let z = 1; z < 60; z *= 1.2) c.lineTo(X(s, z), Y(z)); c.stroke() }
+  const cx = W / 2, cy = H * 0.68, w = H * 0.27, shape = (color, pts) => { c.fillStyle = color; c.beginPath(); pts.forEach(p => c.lineTo(cx + p[0] * w, cy + p[1] * w)); c.fill() } // the car from behind
+  c.fillStyle = "rgba(0,0,0,.45)"; c.beginPath(); c.ellipse(cx, cy + w * 0.2, w * 0.62, w * 0.09, 0, 0, 7); c.fill()
+  shape(day ? "#c9382c" : "#5d1713", [[-0.5, 0.13], [-0.51, -0.08], [-0.36, -0.17], [-0.27, -0.34], [0.27, -0.34], [0.36, -0.17], [0.51, -0.08], [0.5, 0.13]])
+  shape("#0b0f13", [[-0.31, -0.17], [-0.24, -0.31], [0.24, -0.31], [0.31, -0.17]]); c.fillRect(cx - w * 0.48, cy + w * 0.1, w * 0.96, w * 0.08)
+  c.fillStyle = "#ff3b26"; c.fillRect(cx - w * 0.46, cy - w * 0.06, w * 0.2, w * 0.06); c.fillRect(cx + w * 0.26, cy - w * 0.06, w * 0.2, w * 0.06)
+}
+
+const panel = document.getElementById("panel")
+panel.innerHTML = "<h4>Heat</h4><div class='row'>" + Array.from({ length: 10 }, (_, i) => `<button data-h="${i + 1}">${i + 1}</button>`).join("") + "</div><h4>What happens (H hides this)</h4>" + Object.entries(SCENES).map(([k, v]) => `<button data-s="${k}">${v[0]}</button>`).join("") + "<h4>View</h4><button data-v='day'>Day or night</button><button data-v='mph'>km/h or mph</button>"
+panel.addEventListener("click", e => {
+  const d = e.target.dataset
+  if (d.h) { S.heat = Number(d.h); S.part = 0.1 } else if (d.s) go(d.s); else if (d.v === "day") day = !day; else if (d.v === "mph") hud.units((mph = !mph) ? "imperial" : "metric")
+})
+addEventListener("keydown", e => { if (e.key === "h" || e.key === "H") document.body.classList.toggle("clean") })
+go(S.scene)
+requestAnimationFrame(function loop(t) { const dt = min(0.1, (t - lastT) / 1000 || 0.016); lastT = t; step(dt); if (mode && X.task[S.scene]) { const p = X.task[S.scene](S.since).spot; if (p) mode.pose([S.t, 0, 0, 0, 0, 0, 0, ...p]) } if (!q.has("bare")) paint(); requestAnimationFrame(loop) })
+window.HUD = hud; window.CHASE = S
+</script>
+</body>
+</html>

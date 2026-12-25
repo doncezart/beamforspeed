@@ -1,0 +1,24 @@
+{
+  "Config Type": "Police",
+  "Fuel Type": "Gasoline",
+  "Propulsion": "ICE",
+  "Population": 1,
+  "defaultPaintName1": "White",
+  "Configuration": "Sheriff Off-Road Supercharged (A)",
+  "Description": "Lifted sheriff SUV on 33 inch off-road tyres with a bull bar, a snorkel and a supercharged V8.",
+  "Drivetrain": "4WD",
+  "Transmission": "Automatic",
+  "Induction Type": "SC",
+  "Body Style": "SUV",
+  "Power": 440,
+  "Torque": 790,
+  "Weight": 2760,
+  "0-60 mph": 6.6,
+  "Top Speed": 58,
+  "Value": 74000,
+  "Years": {
+    "min": 1992,
+    "max": 1997
+  },
+  "Weight/Power": 6.27
+}

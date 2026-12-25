@@ -1,0 +1,24 @@
+{
+  "Config Type": "Police",
+  "Fuel Type": "Gasoline",
+  "Propulsion": "ICE",
+  "Population": 1,
+  "defaultPaintName1": "black_metal",
+  "Configuration": "Custom Pursuit Supercharged AWD (A)",
+  "Description": "Belasco patrol car with the 6.5 supercharged V8, all-wheel drive, big brakes and no speed limiter.",
+  "Drivetrain": "AWD",
+  "Transmission": "Automatic",
+  "Induction Type": "SC",
+  "Body Style": "Sedan",
+  "Power": 715,
+  "Torque": 1015,
+  "Weight": 2230,
+  "0-60 mph": 3.7,
+  "Top Speed": 85,
+  "Value": 98000,
+  "Years": {
+    "min": 2015,
+    "max": 2020
+  },
+  "Weight/Power": 3.12
+}

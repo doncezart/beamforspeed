@@ -1,0 +1,3 @@
+# fast_sim.lua with every recorded drive at the same time. Usage: fast.sh "name|MOD=path MU=1.0" ...
+for v in "$@"; do n="${v%%|*}"; for i in 1 2 3 4 5; do (env ${v#*|} timeout 170 python dev_tests/run_lua.py dev_tests/fast_sim.lua $i > "$TEMP/fast_${n}_$i.txt" 2>&1) & done; done; wait
+for v in "$@"; do n="${v%%|*}"; echo "== $n"; for i in 1 2 3 4 5; do tail -2 "$TEMP/fast_${n}_$i.txt" | head -1; done; done
