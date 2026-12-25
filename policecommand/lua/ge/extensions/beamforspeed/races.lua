@@ -299,6 +299,7 @@ local function plan(W)
   else kind = rules.choose(road, last, random) end
   if not kind then return false, string.format('no race fits %.0f m of road', reach) end
   local checks
+  local picked = (race.challenge or want) and kind -- somebody chose this race
   if kind == 'duel' then
     -- flat out over the line: it stands so far before the end of the straight that there is room to brake behind it
     local flat = max(me.ratio or 0, race.ratio or USUAL) * 1.8 * seen.straight * 0.7 -- the faster of the two comes to about the third root of that
@@ -308,10 +309,11 @@ local function plan(W)
   elseif rules.KINDS[kind].goal then
     local want = rules.length(kind, reach, random)
     local least = rules.KINDS[kind].from
-    if race.challenge then least = min(least, max(1300, reach * 0.6)) want = clamp(want, least, max(least, reach - 250)) end -- rather a shorter race of his own kind than another one
+    if picked then least = min(least, max(1300, reach * 0.6)) want = clamp(want, least, max(least, reach - 250)) end -- rather a shorter race of his own kind than another one
     local node = look:goal(want, least, rules.KINDS[kind].to + 500, random)
     if not node then -- no good place for a finish: then one without
       kind = last ~= 'lead' and 'lead' or 'tail'
+      if picked then say(string.format('No good finish for %s here. %s instead', rules.KINDS[picked].title, rules.KINDS[kind].title), 'info') end
     else
       local names, at = look:nodes(node)
       r = net:route(names, at, look.from)
@@ -1023,6 +1025,7 @@ local function run(W, dt)
           race.pass = race.kind == 'catch'
           makeRules(W)
           command(race.id, 'if beamforspeed_racer then beamforspeed_racer.flash(2,true) end')
+          if race.kind == 'tail' then command(race.id, 'if beamforspeed_racer then beamforspeed_racer.dry() end') end -- who asked himself got his car before the race was known
           note('%s, %s, %.0f m of road, he drives %s', race.kind, race.ahead and 'player in front' or 'he is in front', race.track.goalS or race.track.length, tostring(race.id))
         else
           no, race.noCar = 'there is no car for him', (race.noCar or 0) + dt

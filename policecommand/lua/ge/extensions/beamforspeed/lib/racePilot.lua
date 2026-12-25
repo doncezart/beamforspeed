@@ -33,13 +33,15 @@ local ROOM = 2.6          -- m he always leaves free on one side when he covers 
 local LATE = 0.08         -- s from here until his car does it: one order in three frames, and one more frame on the way
 local COVER, COVERS = 1.2, 4 -- m he moves over for that at most, and s between two such moves
 
--- skill: 0 to 1, for somebody with a name. nil: an ordinary racer. It is how much of the grip he uses and how late he lifts, nothing his car does not have
+-- skill: 0 to 1, for somebody with a name. nil: an ordinary racer. It is how much of the grip he uses, how late he brakes and how little he waits for the
+-- player, nothing his car does not have. The last on the list (0.55) drives like a calm racer, the first (0.94) a bit better than a wild one. The gas is
+-- the same for everybody: all of it. With less for the weaker ones every rival with a name was slower than a racer out of the traffic, and never used his nitrous
 local function skilled(style, skill)
   local base = M.STYLES[style] or M.STYLES.calm
   if not skill then return base end
   local s = {}
   for k, v in pairs(base) do s[k] = v end
-  s.corner, s.brakes, s.town, s.plus, s.ease, s.press = 0.55 + 0.33 * skill, 0.54 + 0.18 * skill, base.town * (0.7 + 0.5 * skill), base.plus + 6 * skill, 1 - 0.6 * skill, 0.6 + 0.4 * skill
+  s.corner, s.brakes, s.town, s.plus, s.ease = 0.71 + 0.19 * skill, 0.55 + 0.18 * skill, base.town * (0.7 + 0.5 * skill), base.plus + 6 * skill, 1 - 0.6 * skill
   return s
 end
 function M.new(style, random, skill)
@@ -339,7 +341,6 @@ function M.drive(p, r, me, others, him, o, dt)
   local other = speed < v and p.why ~= 'bend' and p.why ~= 'free' and v - speed or 0 -- m/s he is too fast for something that is no bend
   p.free = speed
   if ease > 0 then speed = min(speed, max(16, v + 5 - (5 - M.EASE.pull) * ease)) end -- the pedals follow the distance to the wanted speed: this is less than full throttle
-  if style.press and v > 12 then speed = min(speed, v + 1.25 * style.press) end -- how early and how far he puts the foot down again after a bend
   if o.top and o.top < speed then speed, p.why = max(0, o.top), 'told' other = max(other, v - speed) end
 
   -- The plan, a few times a second. In between he drives it

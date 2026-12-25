@@ -281,6 +281,7 @@ function M.honk(seconds)
 end
 
 -- he was put somewhere else: what the driver was busy with there is over
+function M.dry() pursuit.tune.boost = 0 end -- no nitrous in this race
 function M.placed()
   driver('join', 0)
   learned, foot, slide, settle, whirl = 1, 1, 0, 0, 0

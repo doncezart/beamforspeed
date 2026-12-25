@@ -237,6 +237,7 @@ end
 function M.mayHit(id)
   if not city or not id then return false end
   for _, e in ipairs(city.events) do -- the bank truck and its guards: that is a robbery, not an accident. The police come for it when it is time
+    if e.kind == 'stolen' and e.car and e.car.id == id then return true end -- whoever stole a car calls nobody, also when the first touch is how it begins
     if e.rule.robbery then for _, a in ipairs(e.actors) do if a.id == id then return true end end end
   end
   local e = city.engaged

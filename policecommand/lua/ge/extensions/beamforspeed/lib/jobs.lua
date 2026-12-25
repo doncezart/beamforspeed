@@ -100,7 +100,8 @@ function M.update(j, s, dt)
   end
   if j.hurt >= M.WRECK then return fail(j.kind == 'getaway' and 'You wrecked it' or 'The parcel is destroyed') end
   if s.news == 'busted' then return fail('Busted') end
-  if s.chased then j.hunted, j.calls = true, 0 end
+  local aboard = j.kind ~= 'getaway' or j.stage ~= 'drive' -- a chase on the way to them is not theirs: with it the police never came for them, or they were free at once
+  if s.chased and aboard then j.hunted, j.calls = true, 0 end
   if s.news == 'escaped' and j.hunted then j.free = true end
   if s.news == 'over' and j.kind == 'hot' then j.hunted, j.quiet = false, true end -- stopped by hand: no extra pay for that
 
@@ -120,6 +121,7 @@ function M.update(j, s, dt)
       return
     end
     if j.free then j.stage = 'over' return 'done' end
+    if s.news == 'fined' then return fail('The police stopped you and took them') end -- without this the job never ended: nobody was after them any more
     if j.hunted and s.news == 'over' then return fail('The chase was called off') end
   end
 

@@ -305,7 +305,7 @@
         const part = (title, lines) => `<div><h2 class="bf-group">${title}</h2>${lines.join("")}</div>`
         return { deep: true, html: `${head("How to play", "It saves by itself. The keys can be changed in the controls of the game.")}<div class="bfsm-help">
           ${part("Powers", [line(k.power || "y", "Use your power", "Oil, smoke, jammer or pulse"), line(k.nextPower || "u", "Next power", "They come back by themselves"), line(k.nitrous || "g", "Hold: nitrous", "Speed, slides and near misses fill it up")])}
-          ${part("On the road", [line(k.action || "t", "Hold: action", "Refuel, repair, respray or take a job"), line(k.action || "t", "Tap: directions", "The way to gas or a garage"), line(svg("money"), "Money", "Get away from the police and do jobs")])}
+          ${part("On the road", [line(k.action || "t", "Hold: action", "Refuel, repair, respray. In Career also accept a job"), line(k.action || "t", "Tap: directions", "The way to gas or a garage"), line(svg("money"), "Money", "Get away from the police and do jobs")])}
           ${part("Car and menus", [line(k.control || "]", "Car controls", `ESC, 4WD, differentials. Next one: ${esc(key(k.nextControl || "["))}`), line(k.window || "k", "Settings", "Your numbers and options"), line("esc", "Leave", "Pick Beam for Speed in the pause menu. It saves")])}</div>` }
       },
     }

@@ -52,7 +52,7 @@ end
 local function police()
   local list = {}
   for _, heat in ipairs({3, 5, 7, 10}) do
-    list[#list + 1] = {id = 'heat' .. heat, icon = 'police', text = 'Heat ' .. heat, note = heat == 3 and 'They mean it' or heat == 5 and 'Spike strips' or heat == 7 and 'Roadblocks' or 'Everything they have',
+    list[#list + 1] = {id = 'heat' .. heat, icon = 'police', text = 'Heat ' .. heat, note = heat == 3 and 'Roadblocks' or heat == 5 and 'Spike strips' or heat == 7 and 'Up to 10 cars' or 'Everything they have',
       run = function() o.wanted(heat) return true end}
   end
   list[#list + 1] = {id = 'back', icon = 'close', text = 'Back', close = true, run = function() M.go('first') end}

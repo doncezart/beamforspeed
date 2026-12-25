@@ -232,6 +232,12 @@ do
   j = new('getaway') jobs.update(j, at(1000, 0), 3)
   local out for _ = 1, 100 do out = out or (jobs.update(j, at(1500, 20), 1) == 'failed' and j.why) end
   check(out == 'Nobody came after you', 'it cannot hang when no police come')
+  j = new('getaway') jobs.update(j, at(1000, 0), 3) jobs.update(j, at(1100, 20, {chased = true}), 1)
+  check(jobs.update(j, at(1200, 0, {news = 'fined'}), 1) == 'failed' and j.why:find('took them'), 'getaway: a stop with a ticket ends it')
+  for _, how in ipairs({'escaped', 'fined', 'over'}) do -- a chase before they are aboard is not theirs
+    j = new('getaway') jobs.update(j, at(200, 20, {chased = true}), 1) jobs.update(j, at(400, 20, {news = how}), 1)
+    check(jobs.update(j, at(1000, 0), 3) == 'aboard' and jobs.update(j, at(1010, 10), 1) == 'call', 'getaway: a chase on the way there, ' .. how .. ': the police still come for them')
+  end
   local w = wallet.new()
   wallet.job(w, 260) wallet.job(w, nil)
   check(w.money == 1760 and w.stats.jobs == 1 and w.stats.jobsFailed == 1 and wallet.new(wallet.data(w)).stats.jobMoney == 260, 'counted and saved')
@@ -725,6 +731,12 @@ do -- freeplay, the rules, the phone and the mechanic
   local had = M.getSave().money map.objects[player].damage = 20000 run(0.5) M.phone() run(0.1) check(sent.phone.rows[1].note:find('%$%d+'), 'career: it costs: ' .. sent.phone.rows[1].note)
   M.action(true) run(0.8) M.action(false) run(6) check(M.getSave().money < had and M.getSave().money >= 0, 'and it is paid')
   M.stop() core_input_actionFilter = nil
+end
+do -- the tank of his car is in the save, although the game fills every car it makes
+  M.start() run(0.3) full = 0.3 run(0.3) M.stop()
+  full = 1 M.start() run(0.5)
+  check(near(full, 0.3, 0.02) and near(sent.full, 0.3, 0.02), string.format('back from the save the tank is as full as before: %.2f', full))
+  full = 0.6 run(0.5) check(near(full, 0.6, 0.001), 'and from then on it is left alone') M.stop()
 end
 PUMPS = {}
 M.start() run(0.2)

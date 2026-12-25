@@ -388,7 +388,7 @@ car = lent('drunk') go(car, nil, 60, 20) follow(car, 40, 3) for _ = 1, 100 do me
 stand(60) check(next(T.taken) ~= nil, 'drunk: a wrecked car cannot drive home') T.dark, T.sent = true, 0 me.x = car.x + 200 stand(6) check(T.sent == 1 and next(T.taken) == nil, 'drunk: it is cleared once nobody sees it, 200 m away') T.dark = nil clean('drunk, wrecked')
 car = lent('drunk') go(car, nil, 60, 20) follow(car, 12, 2.5) hit(car, 6) car.stopped = true for _ = 1, 20 do me.x, me.y, me.speed = car.x + 7, car.y, 0 tick() end check(money == small.PAY.drunk, 'drunk: rammed until he has had enough ' .. money) clean('drunk, rammed')
 car = lent('drunk') go(car, nil, 60, 20) follow(car, 40, 3) stand(60) check(money == 0 and count('drunk').failed == 1, 'drunk: lost ') clean('drunk, lost')
-car = lent('stolen') go(car, nil, 60, 40) follow(car, 40, 3) check(busy == 'event', 'stolen: starts')
+car = lent('stolen') go(car, nil, 60, 40) check(busy ~= 'event' and E.mayHit(car.id), 'stolen: hitting him is no accident, he calls nobody') follow(car, 40, 3) check(busy == 'event' and E.mayHit(car.id), 'stolen: starts')
 for _ = 1, 540 do me.x, me.y, me.speed = car.x - 35 * car.dx, car.y - 35 * car.dy, car.speed tick() end
 check(money == small.PAY.stolen, 'stolen: 25 s behind him ' .. money) clean('stolen, found')
 car = lent('stolen') go(car, nil, 60, 40) follow(car, 40, 3) follow(car, 7, 2) check(not has('has noticed you'), 'stolen: right behind him for a moment is nothing') follow(car, 7, 4)

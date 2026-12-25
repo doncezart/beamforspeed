@@ -34,7 +34,7 @@ local function text(v) return type(v) == 'string' and v ~= '' and v or nil end
 local function car(c, id)
   return {id = id, model = c.model, name = text(c.name), file = text(c.file), picture = text(c.picture), hp = number(c.hp, 1, 1e5), kg = number(c.kg, 1, 1e5),
     paid = number(c.paid, 0, 1e7, 0), points = number(c.points, 0, 100, 0), plate = number(c.plate, 0, 1e6, 0), paint = number(c.paint, 0, 1e6, 0),
-    loose = c.loose == true or nil, escaped = number(c.escaped, 0, 1e6, 0), busted = number(c.busted, 0, 1e6, 0), top = number(c.top, 0, 10, 0), sold = nil}
+    loose = c.loose == true or nil, escaped = number(c.escaped, 0, 1e6, 0), busted = number(c.busted, 0, 1e6, 0), top = number(c.top, 0, 10, 0), fuel = number(c.fuel, 0, 1), sold = nil}
 end
 
 function M.new(saved)

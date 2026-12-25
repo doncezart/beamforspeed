@@ -137,6 +137,7 @@ Paths after `Code:` start in `policecommand/lua/`, or in `policecommand/` when t
   - [Limits of the game to know about](#limits-of-the-game-to-know-about)
   - [Design rules](#design-rules)
   - [Where to start for a change](#where-to-start-for-a-change)
+  - [Releases](#releases)
   - [Not built yet](#not-built-yet)
 
 ## The mod in short
@@ -487,7 +488,7 @@ A new chase starts 2 points above the start of its level (heat 1 starts at 0). T
 | Ram a police car, closing faster than 5 km/h | 1 plus 0.18 per m/s, at most 4 |
 | Any other touch | +0.1 |
 | A police car you touched in the last 8 s is out | +2.5 |
-| Get through a roadblock | +2 |
+| Get past a roadblock (not when it only packs up) | +2 |
 | Dodge a spike strip | +4 |
 | Break out of a box | +1.5 |
 | Drive against the traffic on a one-way road | +1 each time |
@@ -1400,7 +1401,7 @@ Code: `ge/extensions/policecommand/lib/sight.lua` (M.sees, LEVEL, HIGH, DECK), `
 Your smoke power makes a white bank. Each cloud lasts 7 s.
 
 - A police car in the smoke remembers the road for 0.45 s. Then it drives straight on.
-- 38% are brave and keep 92% of their speed. The others brake down to 47 km/h.
+- The brave ones keep 92% of their speed, the others brake down to 47 km/h. The chance to be brave is 10% + 60% x the bravery of the officer.
 - After the smoke they need 0.35 s to find the road again.
 - A car that only has smoke between itself and you drives at 82% of your speed and does not push.
 
@@ -2026,7 +2027,7 @@ U picks, Y uses. You need to sit in a car.
 
 - Clouds with a radius of 6.5 m, 4 m high, one every 4.5 m. They stay 7 s. At most 64 clouds.
 - A police car more than 9 m away cannot see you through a cloud. This starts the hiding.
-- A police driver inside a cloud remembers the road for 0.45 s, then drives straight on. Careful ones brake down to 47 km/h. About 38% are brave and keep 92% of their speed. They find the road again 0.35 s after the cloud.
+- A police driver inside a cloud remembers the road for 0.45 s, then drives straight on. Careful ones brake down to 47 km/h. The brave ones keep 92% of their speed (chance: 10% + 60% x the bravery of the officer). They find the road again 0.35 s after the cloud.
 - A police driver who only lost sight of you slows to 82% of your speed, 47 km/h at least, and does not push.
 - Civilian drivers in smoke slow to 18 km/h and switch on the hazard lights.
 
@@ -2344,9 +2345,9 @@ A running job owns the directions, so the two "Way to" rows do nothing then.
 
 | Page Police | Note |
 |---|---|
-| Heat 3 | They mean it |
+| Heat 3 | Roadblocks |
 | Heat 5 | Spike strips |
-| Heat 7 | Roadblocks |
+| Heat 7 | Up to 10 cars |
 | Heat 10 | Everything they have |
 | Back | |
 
@@ -2561,7 +2562,7 @@ The money stands above them. The small lines below can show:
 | Group | Entries |
 |---|---|
 | Driving | Time, distance, top speed, average speed |
-| Laws broken | Speeding, red lights, wrong side, reckless driving, street racing, did not stop, cars hit, hit and run, police cars hit, damaged property, stolen cars, robbery, fines due |
+| Laws broken | Speeding, red lights, wrong side, reckless driving, street racing, did not stop, cars hit, hit and run, police cars hit, damaged property, stolen cars, robbery, revving at police, known car, fines due |
 | Police | Highest heat, police cars met, police cars disabled, damage to police, roadblocks passed, spikes dodged, spikes hit, PITs survived, grapplers torn off, powers used, helicopters shaken off, cars changed |
 | Traffic | Damage to traffic, drivers hit, other damage |
 | Style | Near misses, longest drift, longest jump, longest air time, money from driving |
@@ -2910,7 +2911,7 @@ With "Any race" the kind is drawn by weight. The kind of the last race is left o
 
 A race you picked yourself has easier needs: SPRINT and CATCH HIM 1700 m, LONG RUN 3200 m, the three without a finish 1200 m, TOP SPEED a 600 m straight within 1500 m. If it does not fit, you get SPRINT, or TAKE THE LEAD on a short road.
 
-If no good place for a finish is found, the race becomes TAKE THE LEAD (or STAY ON HIM if the last race was TAKE THE LEAD). This can happen to a picked LONG RUN with less than about 4.6 km of road.
+If no good place for a finish is found, the race becomes TAKE THE LEAD (or STAY ON HIM if the last race was TAKE THE LEAD). A race you picked yourself, or a rival's race, is rather made shorter than replaced. If it still does not fit, a message says which race you get.
 
 Code: `ge/extensions/beamforspeed/lib/raceRules.lua` (M.KINDS, M.weights, M.fit, M.length, M.new, M.update), `ge/extensions/beamforspeed/races.lua` (plan)
 
@@ -3168,15 +3169,15 @@ What skill changes:
 
 | Value | Formula | Skill 0.55 | Skill 0.94 |
 |---|---|---|---|
-| Grip used in bends | 0.55 + 0.33 x skill | 73% | 86% |
-| Grip used for braking | 0.54 + 0.18 x skill | 64% | 71% |
-| Throttle above 43 km/h, at most about | 0.6 + 0.4 x skill | 82% | 98% |
+| Grip used in bends | 0.71 + 0.19 x skill | 81% | 89% |
+| Grip used for braking | 0.55 + 0.18 x skill | 65% | 72% |
+| Throttle | All of it, like every racer | 100% | 100% |
 | Easing off in front | 1 - 0.6 x skill of the normal amount | 67% | 44% |
 | Limit part of the highest speed | Style value x (0.7 + 0.5 x skill) | x0.98 | x1.17 |
 
 - Gaps, risk and mistakes still come from his style: "clean" drives as calm, "wild" as reckless. A clean rival also backs out at heat 4.
-- Named rivals below skill 0.82 use less corner grip than an ordinary calm racer.
-- Their throttle limit keeps the wanted speed close to the actual speed, so the condition for nitrous is not met above 43 km/h. In practice they do not use it.
+- The last rival on the list drives like an ordinary calm racer, the first a bit better than a wild one. Most of the difference between rivals is their engine.
+- They use nitrous like ordinary racers, except in STAY ON HIM.
 
 #### How a rival arrives
 
@@ -3489,7 +3490,7 @@ This is the crash clock. The offences and fines belong to the law chapter.
 
 - The touch is faster than 11 km/h.
 - You drove into the other car. If the other driver hit you, nothing happens. On the wrong side of the road it is always your fault.
-- Cars an event asks you to hit do not count: money transports and their guards, the hunted driver, the drunk driver, the broken-down car you are pushing. The car of the event "Stolen car" does count.
+- Cars an event asks you to hit do not count: money transports and their guards, the hunted driver, the drunk driver, the broken-down car you are pushing, the stolen car (a thief calls nobody).
 
 #### Step by step
 
@@ -3989,7 +3990,6 @@ All files are in `settings/beamforspeed/` in the game's user folder.
 #### Not saved
 
 - Damage. The car is whole when you come back.
-- Fuel. The tank is full when you come back.
 - Rest times of the crew.
 - A running chase, race or job.
 
@@ -4180,7 +4180,8 @@ Pay is rounded to $10. The distance is the way by road.
 4. The job is done the moment you escape, wherever you are.
 
 - It pays the job and the normal escape money.
-- It fails with "Nobody came after you" after 3 calls, or "The chase was called off" when the chase was switched off by hand.
+- A chase on the way to the pickup does not count for the job.
+- It fails with "The police stopped you and took them" when a stop with a ticket ends the chase, with "Nobody came after you" after 3 calls, or "The chase was called off" when the chase was switched off by hand.
 
 #### Damage
 
@@ -4208,6 +4209,7 @@ Pay is rounded to $10. The distance is the way by road.
 | You wrecked it | 40,000 damage, getaway |
 | Nobody came after you | Getaway, 3 calls without a chase |
 | The chase was called off | Getaway, chase ended by hand |
+| The police stopped you and took them | Getaway, stopped and fined |
 | The job is off. The mechanic took the car | You called the mechanic by phone |
 | You gave up the job | Button in the settings window (K) |
 
@@ -4230,7 +4232,7 @@ Code: `ge/extensions/beamforspeed/lib/jobs.lua` (KINDS, update, finish), `ge/ext
 | Keep it | Papers, see below | Only for a taken car |
 | Buy a car | See the list | Opens the page "Cars for sale" |
 
-- The fuel level of parked cars is only kept until you leave the game. After loading a save it is a full tank.
+- The fuel level of every car is saved with it. The tank is as full as you left it.
 - Parts and tuning do not raise the selling price.
 - The four start cars cost nothing. They sell for: Covet $1,400, 200BX $2,100, Grand Marshal $2,600, Barstow $800.
 
@@ -4494,7 +4496,7 @@ Eight people you call by phone. You choose who comes along on the page "Crew" (p
 
 | Who | Price at level 1 / 2 / 3 | When | What it does | Level 1 / 2 / 3 | Opens with |
 |---|---|---|---|---|---|
-| Lookout | $350 / $320 / $280 | Any time | Marks roadblocks and spike strips up to 1,500 m away on the map | 120 / 170 / 220 s | Open |
+| Lookout | $350 / $320 / $280 | Any time | Marks roadblocks, spike strips and patrol cars up to 1,500 m away on the map. Hidden patrols stay hidden | 120 / 170 / 220 s | Open |
 | Mechanic | $600 / $540 / $480 | Any time | Waits 350 to 900 m ahead for 240 s. Stop within 9 m: the whole car is repaired and the nitrous is full | 5 / 3.5 / 2 s of work | Open |
 | Hacker | $700 / $630 / $560 | Any time | The police radio is dead: no roadblocks, no spike strips, no side cars, no calls | 20 / 27 / 35 s | 2 escapes |
 | Decoy | $900 / $810 / $720 | Chase | Half of the police follow it. A search goes to a place 700 to 1,400 m behind you | 45 / 60 / 80 s | 3 escapes |
@@ -4503,7 +4505,6 @@ Eight people you call by phone. You choose who comes along on the page "Crew" (p
 | Lawyer | $500 / $450 / $400 | By himself, when busted | You get part of the fine back. The car's heat drops by a further 60 % | You pay 50 / 35 / 20 % of the fine | 2 busts |
 | Insider | $1,500 / $1,350 / $1,200 | Chase, from heat 6 | Lowers the chase heat. No roadblocks, spike strips or side cars for 75 / 90 / 105 s | -2 / -2 / -3 heat | Best heat 6 |
 
-- The Lookout's text also names patrols. The code only marks roadblocks and spike strips.
 
 #### Lawyer in numbers
 
@@ -4979,6 +4980,17 @@ Decisions that shaped the mod. Keep them when you change something.
 | A radio line | `voice_lines/make_script.py` and `policecommand/lib/voices.lua` |
 
 After a change: run the test with the same name as the file, copy `policecommand` into `mods/unpacked`, restart the game.
+
+### Releases
+
+GitHub makes a release by itself: every push to `main` that changes `policecommand/` builds `beam_for_speed.zip` and publishes it as the next version (0.1.0, 0.1.1, ...). The notes list the commits since the last one.
+
+- Another number, or a release without a change: on GitHub, Actions, Release, Run workflow, and type the version.
+- A push without a release: put `[skip ci]` into the commit message.
+- The zip holds only files that are in Git, so never the sounds listed in `CREDITS.md`.
+- Build one yourself: `python dev_tests/make_release.py 0.0.0`.
+
+Code: `.github/workflows/release.yml`, `dev_tests/make_release.py`
 
 ### Not built yet
 

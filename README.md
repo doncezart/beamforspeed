@@ -8,7 +8,7 @@
 
 BeamNG.drive 0.41 · Beta · Apache 2.0
 
-[Install](#install) · [Keys](#keys) · [How it works](docs/How%20it%20works.md) · [Ideas](docs/Ideas.md) · [Contributing](CONTRIBUTING.md)
+[Download](https://github.com/doncezart/beamforspeed/releases/latest) · [Install](#install) · [Keys](#keys) · [How it works](docs/How%20it%20works.md) · [Ideas](docs/Ideas.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -17,7 +17,7 @@ BeamNG.drive 0.41 · Beta · Apache 2.0
 | | | |
 |:-:|---|---|
 | <img src="docs/icons/police.svg" width="32" alt=""> | **Police that work as a team** | PIT moves, boxing in, rolling roadblocks, spike strips, EMP, grappler, helicopter |
-| <img src="docs/icons/heat.svg" width="32" alt=""> | **Ten heat levels** | From a traffic stop with a fine to armoured trucks coming head-on |
+| <img src="docs/icons/heat.svg" width="32" alt=""> | **Ten heat levels** | From a traffic stop with a fine to heavy rammers coming head-on |
 | <img src="docs/icons/search.svg" width="32" alt=""> | **They only know what they see** | Lose them behind houses, under trees or in a hideout |
 | <img src="docs/icons/car.svg" width="32" alt=""> | **Living traffic** | Drivers who keep their lane, honk, make mistakes and call the police |
 | <img src="docs/icons/race.svg" width="32" alt=""> | **Street races** | Seven kinds, against racers you meet on the road |
@@ -25,10 +25,6 @@ BeamNG.drive 0.41 · Beta · Apache 2.0
 | <img src="docs/icons/event.svg" width="32" alt=""> | **Road events** | Fourteen kinds, from a flat tyre to an armoured convoy you can rob |
 | <img src="docs/icons/garage.svg" width="32" alt=""> | **Career** (beta) | Jobs, tuning, your own cars, a crew and ten rivals |
 | <img src="docs/icons/radio.svg" width="32" alt=""> | **Police radio** | More than 2,000 clips in 14 voices |
-
-| Chase | Build |
-|---|---|
-| ![A chase at night](policecommand/ui/modules/apps/BeamForSpeedStyle/pictures/chase.jpg) | ![A tuned car in a garage](policecommand/ui/modules/apps/BeamForSpeedStyle/pictures/build.jpg) |
 
 ## Game modes
 
@@ -42,10 +38,12 @@ BeamNG.drive 0.41 · Beta · Apache 2.0
 
 ## Install
 
-1. Click **Code**, then **Download ZIP**, and unpack it.
-2. Copy the folder `policecommand` into `%LOCALAPPDATA%\BeamNG\BeamNG.drive\current\mods\unpacked`.
+1. Download [**beam_for_speed.zip**](https://github.com/doncezart/beamforspeed/releases/latest/download/beam_for_speed.zip).
+2. Put it into `%LOCALAPPDATA%\BeamNG\BeamNG.drive\current\mods`. Do not unpack it.
 3. Turn off the game's own traffic. The mod brings its own.
 4. In the main menu, click **Beam for Speed**, then **Play**.
+
+To update, replace the zip. What changed is on the [releases page](https://github.com/doncezart/beamforspeed/releases).
 
 The first start takes longer, because the shapes of the traffic cars are read once.
 
@@ -89,6 +87,8 @@ You can change them in the game's controls menu.
 | `voice_lines`, `sounds` | Radio script and sound tools |
 
 The rules are plain Lua files, so most tests run without the game. You need Windows, BeamNG.drive in the standard Steam folder, Python 3 and a LuaJIT `lua51.dll` (OBS Studio has one, or set `LUA51_DIR`).
+
+To try a change, copy the folder `policecommand` into `mods/unpacked` and take the zip out of `mods`. A push to `main` that changes the mod makes a new [release](docs/How%20it%20works.md#releases) by itself.
 
 ```powershell
 python dev_tests/run_lua.py dev_tests/tactics_test.lua

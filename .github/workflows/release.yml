@@ -1,0 +1,58 @@
+# Every push to main that changes the mod becomes a release people can download.
+# By hand: Actions, Release, Run workflow. No release for a push: [skip ci] in the commit message.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: ['policecommand/**']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, for example 1.0.0. Empty: the next number'
+        required: false
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WANTED: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Choose the version
+        run: |
+          last=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+          if [ -n "$WANTED" ]; then next="${WANTED#v}"
+          elif [ -z "$last" ]; then next=0.1.0
+          else IFS=. read -r a b c <<< "${last#v}"; next="$a.$b.$((c + 1))"; fi
+          if ! [[ "$next" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "Not a version: $next"; exit 1; fi
+          echo "LAST=$last" >> "$GITHUB_ENV"
+          echo "VERSION=$next" >> "$GITHUB_ENV"
+
+      - name: Build the zip
+        run: python3 dev_tests/make_release.py "$VERSION" build
+
+      - name: Publish
+        run: |
+          {
+            echo "## Install"
+            echo
+            echo "1. Download **beam_for_speed.zip** below."
+            echo "2. Put it into \`%LOCALAPPDATA%\\BeamNG\\BeamNG.drive\\current\\mods\`. Do not unpack it."
+            echo "3. To update, replace the old zip."
+            echo
+            echo "## Changes"
+            echo
+            if [ -n "$LAST" ]; then git log --no-merges --format='- %s' "$LAST..HEAD" -- policecommand
+            else echo "First release."; fi
+          } > notes.md
+          gh release create "v$VERSION" build/beam_for_speed.zip --target "$GITHUB_SHA" --title "Beam for Speed $VERSION" --notes-file notes.md

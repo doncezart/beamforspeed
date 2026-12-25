@@ -42,7 +42,8 @@ function M.drive(u, suspect, clouds, dt, random)
     if not b then
       -- how brave: from the officer if he has a character, else thrown
       local r = random and random() or 0.5
-      b = {time = 0, dx = u.dx, dy = u.dy, brave = r > 0.62, drift = ((random and random() or 0.5) - 0.5) * 0.08, start = v}
+      local nerve = u.officer and (u.officer.nerve or u.officer.brave)
+      b = {time = 0, dx = u.dx, dy = u.dy, brave = r > (nerve and 0.9 - 0.6 * nerve or 0.62), drift = ((random and random() or 0.5) - 0.5) * 0.08, start = v}
       u.blind = b
     end
     b.time, b.out = b.time + dt, 0

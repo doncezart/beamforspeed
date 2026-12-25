@@ -1358,10 +1358,14 @@ local function updateHeat(active, vx, vy, dt)
   else try.wrongWay = false end
   if (team.broke or 0) > (try.broke or 0) then heats.add(heat, 1.5, 'broke out of the box') end
   try.broke = team.broke
-  if try.postAt and not chase.posted then heats.add(heat, 2, 'got through a roadblock') chase.log[#chase.log + 1] = {what = 'roadblock'} end
-  chase.posted = false
-  for _, u in ipairs(units) do if u.solo and u.solo.job == 'post' then chase.posted = true end end
-  try.postAt = chase.posted
+  for _, u in ipairs(units) do -- past it, not only that it went home
+    local site = u.solo and u.solo.job == 'post' and u.solo.site
+    if site and site.passed and not site.counted then
+      site.counted = true
+      heats.add(heat, 2, 'got through a roadblock')
+      chase.log[#chase.log + 1] = {what = 'roadblock'}
+    end
+  end
 
   local change = heats.update(heat, suspect.speed, chase.unseen, dt)
   if change then
@@ -1707,8 +1711,8 @@ local function drawWindow()
         im.RadioButton2('Hard', toughPtr, 2)
         im.SameLine()
         im.RadioButton2('Ruthless', toughPtr, 3)
-        im.Checkbox('Helicopter at heat 4 and 5', airPtr)
-        im.Checkbox('Gadgets: grappler at heat 3, EMP at heat 4', gadgetsPtr)
+        im.Checkbox('Helicopter from heat 6 on', airPtr)
+        im.Checkbox('Gadgets: grappler and EMP', gadgetsPtr)
       else
         im.Text('How hard they try:')
         im.RadioButton2('Calm: box in, no contact', levelPtr, tactics.CALM)

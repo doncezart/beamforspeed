@@ -17,7 +17,7 @@ const rows = computed(() => {
     [k.power || "y", "Use your power"],
     [k.nextPower || "u", "Next power"],
     [k.nitrous || "g", "Hold: nitrous"],
-    [k.action || "t", "Hold: refuel, repair, take a job or a car"],
+    [k.action || "t", "Hold: refuel, repair, respray, accept a job"],
     [k.action || "t", "Tap: the way to gas or a garage"],
     [k.window || "k", "Settings"],
   ]

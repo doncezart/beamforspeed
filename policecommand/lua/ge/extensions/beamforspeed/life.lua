@@ -1214,7 +1214,7 @@ function M.fields(hud)
 end
 
 local pool = {}
-function M.places() -- races, events and patrol cars for the circle
+function M.places(far) -- races, events and patrol cars for the circle. far: m a lookout sees them, or nil
   for i = #marks, 1, -1 do marks[i] = nil end
   if not on or phase ~= 'run' then return marks end
   for _, c in ipairs(W.cops) do
@@ -1225,6 +1225,17 @@ function M.places() -- races, events and patrol cars for the circle
       m.x, m.y, m.z, m.id, m.vx, m.vy = c.x, c.y, c.z, c.key, (c.dx or 0) * (c.speed or 0), (c.dy or 0) * (c.speed or 0)
       m.range = L.law and not W.chase.on and lib.law.range(L.law, c) or 0 -- 0: at the moment it does not care
       m.sees = m.range > 0 and (c.x - W.me.x) ^ 2 + (c.y - W.me.y) ^ 2 < 200 * 200 and M.sees(c) or false
+      m.always = nil
+    end
+  end
+  for _, c in ipairs(far and W.cars or EMPTY) do -- those further away, which nobody else can see
+    local d = c.kind == 'patrol' and (c.x - W.me.x) ^ 2 + (c.y - W.me.y) ^ 2 or 0
+    if d >= 500 * 500 and d < far * far and not (L.trap and lib.trap.secret(L.trap, c.key)) then
+      local n = #marks + 1
+      local m = pool[n] or {kind = 'patrol'}
+      pool[n], marks[n] = m, m
+      m.x, m.y, m.z, m.id, m.vx, m.vy = c.x, c.y, c.z, c.key, (c.dx or 0) * (c.speed or 0), (c.dy or 0) * (c.speed or 0)
+      m.range, m.sees, m.always = 0, false, true
     end
   end
   for _, m in ipairs(L.hide and L.hide.list or EMPTY) do marks[#marks + 1] = m end

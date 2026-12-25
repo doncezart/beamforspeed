@@ -24,7 +24,7 @@ M.THING, M.THING_MOST = 0.6, 4000      -- fences, lamps: dollars per point of da
 M.EVENTS = {spiked = 'Spikes hit', power = 'Powers used', hooked = 'Grapplers torn off', pit = 'PITs survived', helicopter = 'Helicopters shaken off', swap = 'Cars changed'}
 
 local LAWS = {speeding = 'Speeding', redlight = 'Red lights', wrongside = 'Wrong side', reckless = 'Reckless driving', racing = 'Street racing', evading = 'Did not stop',
-  hitcar = 'Cars hit', hitrun = 'Hit and run', hitcop = 'Police cars hit', property = 'Damaged property', theft = 'Stolen cars', robbery = 'Robbery'}
+  hitcar = 'Cars hit', hitrun = 'Hit and run', hitcop = 'Police cars hit', property = 'Damaged property', theft = 'Stolen cars', robbery = 'Robbery', revving = 'Revving at police', known = 'Known car'}
 
 function M.new(o)
   return {mph = o and o.mph or false, time = 0, distance = 0, top = 0, heat = 0, laws = {}, lawCount = 0, fines = 0, lawFine = {}, vehicles = {}, things = 0, thingCount = 0,

@@ -126,7 +126,10 @@ end
 local function save()
   if not purse then return end
   if purse.free then purse.dirty, savedAt = false, 0 return end -- freeplay keeps nothing
-  if me.id then purse.car = world.describe(me.id) or purse.car end
+  if me.id then
+    purse.car = world.describe(me.id) or purse.car
+    safely('The tank of the car', M.keepTank)
+  end
   purse.settings.minutes, purse.settings.color = minutesPtr[0], nextColor
   if jsonWriteFile(saveFile, wallet.data(purse), true, nil, true) then purse.dirty = false end
   savedAt = 0
@@ -134,6 +137,8 @@ end
 
 local owned, crew, rivals = require('/lua/ge/extensions/beamforspeed/owned'), require('/lua/ge/extensions/beamforspeed/crewwork'), require('/lua/ge/extensions/beamforspeed/rivalwork')
 local deck                                -- the page with the cards (deck.lua)
+
+M.keepTank = function() owned.tank(me.refill or me.full) end
 
 local function careerRuns() return career_career and career_career.isActive() or false end
 local function police() return policecommand_boxTest end
@@ -155,7 +160,10 @@ local function changeCar(id)
   safely('The flames', glow.off)
   if id then
     hire(id)
-    safely('The own cars', owned.entered, id)
+    safely('The own cars', function()
+      local _, full = owned.entered(id)
+      if full then me.refill = full end -- out of the save: the game fills every new car
+    end)
   end
 end
 
@@ -777,7 +785,7 @@ local function findMarks() -- the places around the car, nearest first
   for _, p in ipairs(list) do if p.kind ~= 'fuel' or fits(p) then add(p.kind == 'both' and 'repair' or p.kind, p) end end
   if goalList[1] then add('goal', goalList[1]) end
   if not job then for _, o in ipairs(offers) do add('job', o) end end
-  for _, p in ipairs(extras.places() or {}) do add(p.kind, p) end -- races, events, patrol cars
+  for _, p in ipairs(extras.places(crew.looksOut()) or {}) do add(p.kind, p) end -- races, events, patrol cars
   for _, p in ipairs(crew.places()) do add(p.kind, p) end
   for i = 1, math.max(n, #shown) do shown[i] = i <= n and markPool[i] or nil end
   table.sort(shown, nearer)
@@ -1025,7 +1033,7 @@ local function heading() local c = me.id and map.objects[me.id] return c and c.d
 M.ownWorks = function()
   local at, state = {}, {}
   return {
-    purse = function() return purse end, say = tell, id = function() return me.id end, file = function() return saveFile end, fuel = function() return me.full end,
+    purse = function() return purse end, say = tell, id = function() return me.id end, file = function() return saveFile end, fuel = function() return me.refill or me.full end,
     fresh = function(id, full) -- the car was changed for another one: nothing of the old one counts any more
       me.id = nil
       extras.newCar()

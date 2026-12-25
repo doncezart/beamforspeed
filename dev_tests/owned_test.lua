@@ -65,6 +65,15 @@ check(owned.words() == '2 cars, and cars for sale' and owned.painted() ~= nil, '
 owned.stop()
 owned.start(works) owned.entered(player)
 check(owned.count() == 2 and owned.current().model == 'sbr', 'after a new start it is all there')
+do -- the tank: out of the save once, and never again while he plays
+  owned.tank(0.35)
+  local saved = {now = purse.cars.now, last = purse.cars.last, list = {}}
+  for i, c in ipairs(purse.cars.list) do saved.list[i] = {} for k, v in pairs(c) do saved.list[i][k] = v end end
+  owned.stop() purse.cars = saved owned.start(works)
+  local _, full = owned.entered(player)
+  local _, again = owned.entered(player)
+  check(full == 0.35 and not again, 'the tank is as full as in the save, once')
+end
 purse.free = true owned.stop() owned.start(works) owned.entered(player)
 check(owned.level() == 0 and not owned.fields() and not owned.words() and owned.count() == 0, 'nothing of it in freeplay')
 purse.free = nil owned.stop() owned.start(works) owned.entered(player)

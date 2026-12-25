@@ -454,16 +454,17 @@
         slab(c, 0, 0, w, h, { side: -1, dark: 0.80 })
         text(c, loud(M.title || "Garage"), 24, 40, fit(c, loud(M.title || "Garage"), 20, w - 48, RACE), INK, "left", RACE)
         rows.forEach((r, i) => {
-          const y = top + i * high, on = i === pick, can = r.can !== false, ink = can ? INK : FAINT, price = D.free ? 0 : Number(r.price) || 0 // repairs cost nothing in freeplay
+          const y = top + i * high, on = i === pick, can = r.can !== false, ink = can ? INK : FAINT, price = bare() ? 0 : Number(r.price) || 0 // in freeplay they cost points
           if (on) { // selected: it is lit; while the key is held, orange fills it
             Z.pick(c, 10, y + 1, w - 20, high - 2, can ? ACCENT : SOFT, can ? hold : 0)
           }
-          const from = price > 0 ? w - 24 - digits(c, "$" + commas(round(price)), w - 24, y + 33, 19, ink, "right") : w - 24
+          const pts = price > 0 && Z.unit() === "points", end = pts ? w - 24 - text(c, "pts", w - 24, y + 33, 14, can ? SOFT : FAINT, "right") - 6 : w - 24
+          const from = price > 0 ? end - digits(c, (pts ? "" : "$") + commas(round(price)), end, y + 33, 19, ink, "right") : end
           const hint = r.hint ? String(r.hint) : "", name = small(r.name || ""), room = from - 24 - 20
           text(c, name, 24, y + (hint ? 24 : 33), fit(c, name, 19, room), ink)
           if (hint) text(c, hint, 24, y + 43, fit(c, hint, 14, room), can ? SOFT : FAINT)
         })
-        keyed(c, M.foot ? String(M.foot) : "Tap {key} next    Hold {key} " + (D.free ? "repair" : "buy"), keyName, 24, end + 30, 16, SOFT, 23) // the keys: what the Lua side says, or the usual ones
+        keyed(c, M.foot ? String(M.foot) : "Tap {key} next    Hold {key} " + (bare() ? "repair" : "buy"), keyName, 24, end + 30, 16, SOFT, 23) // the keys: what the Lua side says, or the usual ones
       })
     }
 

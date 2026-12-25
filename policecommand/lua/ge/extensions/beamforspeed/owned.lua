@@ -128,13 +128,13 @@ function M.wipe(save)
   end
 end
 
--- He sits in this car now
+-- He sits in this car now. Returns its entry, and how full its tank was in the save when it has just come from there (else nil)
 function M.entered(id)
   if not book or free() or not id then return end
   local veh = getObjectByID(id)
   if not veh then return end
   if M.swapping then objects[id] = book.now return end
-  local c = objects[id] and rules.get(book, objects[id])
+  local c, saved = objects[id] and rules.get(book, objects[id]), not S.begun
   if not c and not S.begun then -- the first one: that is the one from the save, unless it could not be made any more
     local now = rules.current(book)
     c = now and now.model == veh:getJBeamFilename() and now or nil
@@ -154,8 +154,10 @@ function M.entered(id)
   end
   S.told = rules.level(c)
   changed()
-  return c
+  return c, saved and c.fuel or nil
 end
+-- what is in its tank now, for the save
+function M.tank(full) local c = M.current() if c then c.fuel = full end end
 
 function M.start(options)
   o, S, objects = options, {}, {}
