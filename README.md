@@ -4,7 +4,7 @@
 
 **Police chases and street racing for BeamNG.drive**
 
-![A purple sports car chased by the police and a helicopter](policecommand/ui/modules/apps/BeamForSpeedStyle/pictures/title.jpg)
+![An orange sports car chased by the police at night](policecommand/ui/modules/apps/BeamForSpeedStyle/pictures/title.jpg)
 
 BeamNG.drive 0.41 · Beta · Apache 2.0
 
