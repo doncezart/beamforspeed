@@ -9,7 +9,7 @@
 //   hud.car(data)       what Beam for Speed sends about the car and the places around: nitrous, fuel, lamps, tyres, parts, marks, alert; {on: false}: none
 //                       and the picker for directions (route), the powers (powers, powersKey, powersN, powersNextKey), fx = how strong the effects at the edge are,
 //                       the police want you to pull over (stop), a law was broken (law), what the player is in the middle of (event: its place on the circle)
-//                       look = where the camera looks (rad, like h), marks of kind patrol with range, sees, id, vx, vy, risk = {text, near}: a patrol car may come after you for that
+//                       look = where the camera looks (rad, like h), marks of kind patrol with range, fan (rad to each side of h, none = all round), near (m on every side), sees, id, h, vx, vy, risk = {text, near}: a patrol car may come after you for that
 //                       marks of kind hideout {x, y, r, inside}: they do not look there and the time runs faster. v = speed over ground (m/s), only used while the
 //                       game's own electrics.airspeed (the same, every frame) is missing. law = {n, text, by = 'police' | 'witness' | nil}
 //   data.lookout        {x, y, r} while they have lost the player: where it was last seen and how far around it they look
@@ -211,10 +211,10 @@
   }
 
   // the words at the top: one at a time, at most three wait, danger goes first
-  // kind "event": something came up that he may do, no hurry. It stays a little longer, because it is quieter, and lets everything else go first
+  // kind "event": something came up that he may do, no hurry. It stays about twice as long, because it is read while driving, and lets everything else go first
   function Alerts() {
     const last = {}, wait = [] // how long the words stay: as long as it takes to read them with one eye on the road
-    const stays = a => a.event ? clamp(2600 + 62 * (a.title.length + a.text.length + a.sub.length), 5000, 10500) : clamp(1500 + 42 * (a.text.length + a.sub.length), 2000, 5200)
+    const stays = a => a.event ? clamp(4500 + 85 * (a.title.length + a.text.length + a.sub.length), 9000, 16000) : clamp(1500 + 42 * (a.text.length + a.sub.length), 2000, 5200)
     let cur = null, ends = 0, gap = 0
     const danger = a => a.tone === "danger"
     return {
@@ -232,14 +232,14 @@
         return true
       },
       at(t) {
-        if (cur && t - cur.from > 900 && wait.length) ends = min(ends, cur.from + stays(cur) * (cur.event ? 0.7 : 0.6)) // somebody waits: a little quicker
+        if (cur && t - cur.from > 900 && wait.length) ends = min(ends, cur.from + stays(cur) * (cur.event ? 0.85 : 0.6)) // somebody waits: a little quicker
         if (cur && t >= ends) { cur = null; gap = t + 110 }
         while (wait.length && t - wait[0].at > (wait[0].event ? 12000 : 7000)) wait.shift() // old news
         if (!cur && wait.length && t >= gap) { cur = wait.shift(); cur.from = t; ends = t + stays(cur) }
         return cur
       },
-      drop(t) { // the chance is behind him, or he has taken it: its words go
-        if (cur && cur.event) ends = min(ends, max(t, cur.from + 1500))
+      drop(t, taken) { // he has taken it: its words go. The chance is behind him: he may still read them to the end
+        if (cur && cur.event) ends = min(ends, max(t, cur.from + (taken ? 1500 : stays(cur) * 0.85)))
         for (let i = wait.length - 1; i >= 0; i--) if (wait[i].event) wait.splice(i, 1)
       },
       skip(from, n) { last[from] = n }, // it is said somewhere else already
@@ -358,7 +358,7 @@
       stop: some(d.stop) ? { text: calm(d.stop.text || "Pull over"), fine: d.free && d.unit !== "points" ? 0 : Number(d.stop.fine) || 0, part: num(d.stop.part), aside: d.stop.phase === "aside", laws: list(d.stop.laws).filter(Boolean).map(l => String((l && l.text) || l)) } : null,
       event: some(d.event) && d.event.title && typeof d.event.title === "string" && !(some(d.race) && d.race.title) ? d.event : null, // in a race the race has the word
       beeps: Number.isFinite(d.beeps) ? clamp(d.beeps, 0, 1) : null, // the detector beeps for a patrol, 0 far to 1 near: its sign on the circle flashes
-      detector: some(d.detector) ? { kind: d.detector.kind === "laser" ? "laser" : "patrol", level: num(d.detector.level), left: Number.isFinite(d.detector.left) ? max(0, d.detector.left) : null, speed: Number(d.detector.speed) || 0, limit: Number(d.detector.limit) || 0, text: d.detector.text ? String(d.detector.text) : "" } : null,
+      detector: some(d.detector) ? { kind: d.detector.kind === "laser" ? "laser" : "patrol", level: num(d.detector.level), left: Number.isFinite(d.detector.left) ? max(0, d.detector.left) : null, speed: Number(d.detector.speed) || 0, limit: Number(d.detector.limit) || 0, text: d.detector.text ? String(d.detector.text) : "", calm: !!d.detector.calm } : null,
       route: some(d.route) && target(d.route.now) ? { n: Number(d.route.n) || 0, now: target(d.route.now), next: target(d.route.next), left: num(d.route.left) } : null,
       powers: list(d.powers).filter(p => p && typeof p === "object" && (p.icon || p.id)).slice(0, 6).map(power),
       controls: list(d.controls).filter(p => p && typeof p === "object" && p.id && p.name).slice(0, 12).map(p => ({ id: String(p.id), name: loud(p.name), state: String(p.state || ""), tone: p.tone || "", pick: !!p.pick })),
@@ -840,7 +840,10 @@
           if (r < 4 || far > IN + r) continue
           const rgb = alarm ? (riskSeen ? RGB.danger : RGB.caution) : RGB.ink, g = c.createRadialGradient(x, y, r * 0.35, x, y, r), a = o.show
           g.addColorStop(0, "rgba(" + rgb + "," + (a * (0.02 + 0.05 * o.lit)).toFixed(3) + ")"); g.addColorStop(1, "rgba(" + rgb + "," + (a * (0.07 + 0.15 * o.lit)).toFixed(3) + ")")
-          c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = g; c.fill()
+          c.beginPath()
+          if (p.fan > 0 && p.fan < 3.1) { const w = o.sh - me.sh - PI / 2, f = p.fan; c.arc(x, y, r, w - f, w + f); c.arc(x, y, min(r, (Number(p.near) || 0) * k), w + f, w - f + TAU); c.closePath() } // where he looks, and a small round behind his back
+          else c.arc(x, y, r, 0, TAU)
+          c.fillStyle = g; c.fill()
           c.strokeStyle = "rgba(" + rgb + "," + (a * (0.26 + 0.52 * o.lit)).toFixed(3) + ")"; c.lineWidth = 1 + 0.6 * o.lit; c.stroke()
         }
         if (look && look.sh !== undefined) { // the way the camera looks
@@ -1684,9 +1687,9 @@
       const y = L.pick.shown > 0.04 ? under() : max(37, roof - 18); L.detector.jy = detY = L.detector.shown < 0.05 || y >= detY ? y : near(detY, y, 12, dt)
       detK = L.detector.shown < 0.05 ? X.level : near(detK, X.level, 9, dt)
       const N = 18, on = clamp(Math.ceil(detK * N), 1, N), beat = floor(t / (1100 - 940 * detK) * 2) % 2, limit = round(X.limit / (imperial ? 1.609 : 1)), speed = shownSpeed > 0 ? shownSpeed : round(X.speed / (imperial ? 1.609 : 1)), secs = X.left === null ? null : Math.ceil(X.left)
-      const hot_ = detK > 0.66 || secs !== null, over = limit > 0 && speed > limit
-      L.detector.draw([X.kind, X.text, on, beat, limit, speed, secs, round(detK * 20), imperial].join("|"), c => {
-        const x = 20, w = 440, E = x + w - 20, tone = i => (i >= N * 0.66 ? RED : i >= N * 0.33 ? AMBER : INK), lamp = hot_ ? RED : detK > 0.33 ? AMBER : undefined
+      const hot_ = !X.calm && (detK > 0.66 || secs !== null), over = limit > 0 && speed > limit
+      L.detector.draw([X.kind, X.text, X.calm, on, beat, limit, speed, secs, round(detK * 20), imperial].join("|"), c => {
+        const x = 20, w = 440, E = x + w - 20, tone = i => (X.calm ? INK : i >= N * 0.66 ? RED : i >= N * 0.33 ? AMBER : INK), lamp = X.calm ? undefined : hot_ ? RED : detK > 0.33 ? AMBER : undefined
         slab(c, x, 2, w, DETH - 3, { side: 0, dark: 0.72, color: lamp, at: x + 74 + (w - 160) * detK, a: 0.10 + 0.28 * detK })
         if (X.kind === "laser") Z.icon(c, "laser", x + 34, 31, 27, hot_ ? RED : INK, 2); else icon.lights(c, x + 34, 31, 12, detK > 0.33 ? beat : undefined)
         const from = x + 62, right = secs === null ? E : E - 46, name = X.kind === "laser" ? "LASER" : "PATROL"
@@ -1696,7 +1699,7 @@
         const gap = (right - from - 9) / (N - 1)
         for (let i = 0; i < N; i++) {
           const lit_ = i < on, lead = i === on - 1
-          c.beginPath(); c.arc(from + 4.5 + i * gap, 44, lit_ ? 4.2 : 3.2, 0, TAU); c.globalAlpha = lit_ ? (lead && !beat ? 0.35 : 1) : 1; c.fillStyle = lit_ ? tone(i) : LIGHT(0.16); c.fill()
+          c.beginPath(); c.arc(from + 4.5 + i * gap, 44, lit_ ? 4.2 : 3.2, 0, TAU); c.globalAlpha = lit_ ? (lead && !beat && !X.calm ? 0.35 : 1) : 1; c.fillStyle = lit_ ? tone(i) : LIGHT(0.16); c.fill()
         }
         c.globalAlpha = 1
         if (secs !== null) { c.fillStyle = LIGHT(0.16); c.fillRect(E - 36, 14, 1, 36); digits(c, String(secs), E - 4, 43, 28, RED, "right", RACE) }
@@ -1804,7 +1807,7 @@
           while (todo && width(c, todo, z) + 60 > 740 && z > 11.5) z -= 0.5
           const w = max(all(), todo ? width(c, todo, z) + 60 : 0), x = 380 - w / 2, w1 = width(c, name, s, STRONG), base = 21 + s * 0.35
           rr(c, x, 4, w, todo ? 57 : 34, 10); c.fillStyle = DARK(0.62); c.fill()
-          c.beginPath(); c.arc(x + 25, 21, 8.5, 0, TAU); c.fillStyle = ACCENT; c.fill(); Z.icon(c, "event", x + 25, 21, 13, C.onAccent, 3.6)
+          Z.icon(c, "event", x + 25, 21, 16, INK, 3.6)
           text(c, name, x + 44, base, s, INK, "left", STRONG)
           if (more) { c.fillStyle = LIGHT(0.28); c.fillRect(x + 44 + w1 + 10, 14, 1, 14); text(c, more, x + 44 + w1 + 21, base, s, todo ? INK : SOFT) }
           if (todo) text(c, todo, x + 44, 50, z, SOFT)
@@ -1813,11 +1816,10 @@
         let size = 17, w1, w2
         const measure = () => { w1 = width(c, A.text, size, STRONG); w2 = A.sub ? width(c, A.sub, size - 1) + 12 : 0; return w1 + w2 }
         while (measure() > 690 && size > 12) size--
-        const w = w1 + w2 + 48, x = 380 - w / 2
-        const lamp = TONE[A.tone] || ICE
-        slab(c, x - 12, 3, w + 24, 36, { side: 0, color: lamp, at: x + 14, a: 0.42 }); c.beginPath(); c.arc(x + 14, 21, 4, 0, TAU); c.fillStyle = lamp; c.fill()
-        text(c, A.text, x + 30, 21 + size * 0.35, size, INK, "left", STRONG)
-        if (A.sub) text(c, A.sub, x + 30 + w1 + 12, 21 + size * 0.35, size - 1, SOFT)
+        const w = w1 + w2, x = 380 - w / 2
+        slab(c, x - 20, 3, w + 40, 36, { side: 0 }) // words only: no lamp, no colour
+        text(c, A.text, x, 21 + size * 0.35, size, INK, "left", STRONG)
+        if (A.sub) text(c, A.sub, x + w1 + 12, 21 + size * 0.35, size - 1, SOFT)
       })
     }
 
@@ -1881,7 +1883,7 @@
     // -----------------------------------------------------------------------------------------------------------------------------
 
     // The arrest opens it at once; the numbers follow when the chase is over (or after a moment, should that message stay away).
-    const END = { busted: ["BUSTED", "They have you"], escaped: ["YOU GOT AWAY", "The police lost you"] }
+    const END = { busted: ["BUSTED", "They got you"], escaped: ["YOU GOT AWAY", "The police lost you"] }
     const STAY = 5200 // ms
     function drawCard(t) {
       const what = ending ? ending.how : status === "busted" && t - bustedAt < 6000 ? "busted" : null
@@ -2150,7 +2152,7 @@
       }
       if (!had) { nitro = car.nitro.left; full = car.fuel.left; if (d.noteId !== undefined && !d.note) oldNote = d.noteId }
       if (d.news && typeof d.news === "object" && d.news.kind === "event") alerts.push("event", d.news, now())
-      if (d.passed || car.event) alerts.drop(now())
+      if (d.passed || car.event) alerts.drop(now(), !!car.event)
       if (d.alert && car.event && typeof d.alert.text === "string" && String(car.event.text || "").startsWith(d.alert.text)) alerts.skip("car", d.alert.n) // it stands in the line of the event already
       else if (d.alert) alerts.push("car", d.alert, now())
       else if (d.note && d.noteId !== undefined && d.noteId !== oldNote) { oldNote = d.noteId; alerts.push("car", { n: "note" + d.noteId, text: d.note }, now()) } // the old way

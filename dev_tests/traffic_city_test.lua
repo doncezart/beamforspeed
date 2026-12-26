@@ -66,7 +66,7 @@ function Car:queueLuaCommand(text)
     input = {event = function(n, v) assert(n and v) if n == 'parkingbrake' then self.brake = v end end},
     electrics = {horn = function(b) calls.horn = (calls.horn or 0) + (b and 1 or 0) end, set_warn_signal = function(v) self.hazard = v and true or false end, setLightsState = function(v) self.lights = v end,
       set_lightbar_signal = function(v) self.beacon = v end, values = {smoothShiftLogicAV = self.v}},
-    ai = {setMode = function(m) assert(m == 'disabled') self.goal = nil end, setSlotTrafficTarget = function(x, y, z, v) assert(x == x and v >= 0) if v > 0.5 then self.brake = 0 end self.goal = {x, y, v, NOW} calls.orders = (calls.orders or 0) + 1 end},
+    ai = {setAggression = function(v) assert(v > 0 and v <= 1) end, setMode = function(m) assert(m == 'disabled') self.goal = nil end, setSlotTrafficTarget = function(x, y, z, v) assert(x == x and v >= 0) if v > 0.5 then self.brake = 0 end self.goal = {x, y, v, NOW} calls.orders = (calls.orders or 0) + 1 end},
     controller = {getController = function() end}, beamstate = {breakBreakGroup = function(g) assert(g == 'hoodlatch') self.hood = true end, deflateTire = function(k) self.flat = k end},
     wheels = {wheelIDs = {FL = 1, FR = 0}, wheels = {[0] = {}, [1] = {}}}, v = {data = {nodes = {{cid = 5, group = 'hood', pos = vec3(0, -2, 1)}}}}, obj = {applyForceVectorTime = function(_, c, f, t) assert(c == 5 and t > 1) self.held = f.z end}}
   setfenv(assert(loadstring(text), text), env)()
@@ -403,6 +403,7 @@ do
     local function up(fn, name) for i = 1, 60 do local n, v = debug.getupvalue(fn, i) if n == name then return v end if not n then return end end end
     local mind_, free_, toReal_, crowd_ = up(traffic.ownBody, 'mind'), up(traffic.ownBody, 'freeBody'), up(traffic.raceReady, 'toReal'), up(traffic.raceReady, 'crowd')
     local d, tried, had = crowd_.all[key], 0, 0
+    local watch = traffic.watchRacers traffic.watchRacers = function() end -- it would send him somewhere else meanwhile
     for round = 1, 6 do
       -- everybody else out of his model, then civil drivers into it
       if d.x and d.model and d.body then
@@ -424,6 +425,7 @@ do
       end
       seconds(6)
     end
+    traffic.watchRacers = watch
     check(tried >= 2 and had == tried, string.format('somebody else in his car %d times, he gets it %d times', tried, had))
     noTrouble()
   end

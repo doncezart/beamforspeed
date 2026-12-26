@@ -90,7 +90,14 @@ do
   W = world() W.cops[1] = cop(300, 5) W.sees = function() return false end
   r = drive(law.new(dice(0.9)), W, 94, 25) check(r.speeding == 1 and not r.seen and #r.orders == 0, 'a house in between: counted, but no stop')
   W = world() W.cops[1] = cop(-60, 5, {speed = 94 * KMH, dx = 1, x = 60})
-  r = drive(law.new(dice(0.9)), W, 94, 5) check(r.seen, '60 m ahead of us, looking away: seen all the same, the circle on the map is round')
+  r = drive(law.new(dice(0.9)), W, 94, 5) check(not r.seen, '60 m ahead of us and driving the same way: he has his back to us')
+  W = world() W.cops[1] = cop(-60, 5, {speed = 60 * KMH, dx = 1, x = 60})
+  r = drive(law.new(dice(0.9)), W, 94, 12, function(W, t) W.cops[1].x = 60 + 60 * KMH * t end) check(r.seen, 'we overtake him: now he sees us')
+  W = world() W.cops[1] = cop(0, 60, {speed = 75 * KMH, dx = 0.6, dy = 0.8}) -- the owner's run on 26 December: 206 on another road, 96 to 58 m behind the back of a patrol
+  r = drive(law.new(dice(0.9)), W, 206, 2.5, function(W, t) W.cops[1].x, W.cops[1].y = W.me.x + 34, 48 end) check(r.speeding == 1 and not r.seen and #r.orders == 0, 'on another road behind his back: nobody has seen it')
+  W = world() W.cops[1] = cop(0, 0, {dx = 0, dy = 1}) W.cops[1].y = 40 -- parked, across the road, 40 m beside it
+  r = drive(law.new(dice(0.9)), W, 94, 4, function(W, t) W.cops[1].x = W.me.x + 12 end) check(not r.seen, 'parked with the back to the road: not seen either')
+  W.cops[1].dy = -1 r = drive(law.new(dice(0.9)), W, 94, 4, function(W, t) W.cops[1].x = W.me.x + 12 end) check(r.seen, 'parked with a view of the road: seen')
   do -- the warning on the map says the same as the law
     local l = law.new(dice(0.9)) W = world() W.cops[1] = cop(100000, 0) W.cops[1].speed = 0
     drive(l, W, 94, 0.2) check(law.risk(l, W) == nil, 'too fast, and no patrol near: no warning')
@@ -99,11 +106,45 @@ do
     law.rest(l, 45) check(law.risk(l, W) == nil and law.range(l, W.cops[1]) == 0, 'the calm after a chase: no circle and no warning')
     l.time = l.time + law.CALM + 0.1 check(law.range(l, W.cops[1]) == 100, 'ten seconds later the cars of the last chase look again')
   end
+  do -- busted: ten seconds of driving in which nobody comes, whatever happens. The arrest itself does not count
+    local l = law.new(dice(0.9)) W = world() W.known = 9 W.cops[1] = cop(-30, 5, {speed = 200 * KMH, dx = 1}) law.reset(l) law.rest(l, 45) law.letGo(l)
+    W.chase = {on = true, heat = 5, caught = true, unseen = 0} drive(l, W, 0, 15) W.chase = {on = false} drive(l, W, 0, 20)
+    check(law.peaceful(l) and law.range(l, W.cops[1]) == 0, 'the arrest and the page take their time: the ten seconds have not begun')
+    law.crime(l, 'hitcop', W.me.x, W.me.y, 0) law.lasered(l, W.cops[1].id, 60, 14) law.provoked(l, W.cops[1].id)
+    W.cops[1].x = W.me.x - 30 local r = drive(l, W, 200, 9.5) check(#r.orders == 0 and #l.list == 0, 'racing past them for 9.5 s: nobody comes')
+    drive(l, W, 50, 1) check(not law.peaceful(l) and #l.book == 0 and not law.order(l), 'then it is over, and nothing of it is held against him')
+    W.cops[1].x = W.me.x - 30 r = drive(l, W, 200, 5) check(#r.orders >= 1 and r.orders[1].act == 'stop', 'from then on they look again')
+    law.letGo(l) W.chase = {on = true, heat = 4, unseen = 0} drive(l, W, 100, 0.2) check(not law.peaceful(l), 'whoever brings them upon himself has no peace')
+  end
+  do -- the ten seconds are over as soon as he rams them (26 Dec: stuck in a jam the clock stood still, and he could smash into them for minutes)
+    local function rammed(speeds, o)
+      local l, W = law.new(dice(0.5)), world() law.reset(l) law.rest(l, 45) law.letGo(l)
+      local r = {hitcop = 0, orders = {}}
+      for _, v in ipairs(speeds) do
+        local c = {key = 'k1', id = 7, x = W.me.x + 30, y = 0, z = 0, dx = -1, dy = 0, speed = 0, length = 4.5, width = 1.9, kind = 'patrol', real = true}
+        for k, x in pairs(o or {}) do c[k] = x end
+        if c.cop then W.cops[1], W.cars[1] = c, nil else W.cars[1] = c end
+        local hit
+        local q = drive(l, W, v, 12, function(W, t)
+          if not hit and math.abs(c.x - W.me.x) < 4.6 then hit = t end
+          if hit then W.me.speed = 0 W.touching[1] = t < hit + 0.3 and 7 or nil end
+        end)
+        r.hitcop = r.hitcop + (q.hitcop or 0)
+        for _, x in ipairs(q.orders) do r.orders[#r.orders + 1] = x end
+      end
+      return r, l
+    end
+    local r, l = rammed({45}, {cop = true, patrol = true})
+    check(r.hitcop == 1 and r.orders[1] and r.orders[1].heat >= 3 and not law.peaceful(l), 'in peace, and rams a police car at 45 km/h: they come after him')
+    r, l = rammed({18}, {cop = true, patrol = true}) check(r.hitcop == 0 and #r.orders == 0 and law.peaceful(l), 'one shove at 18 km/h: they let it go')
+    r, l = rammed({18, 18}, {cop = true, patrol = true}) check(r.hitcop == 1 and #r.orders >= 1, 'the second one: no more')
+    r, l = rammed({45}, {kind = 'civil'}) check(r.hitcop == 0 and #r.orders == 0 and law.peaceful(l), 'somebody else rammed: that is still forgiven')
+  end
   do -- after a chase: the cars that took part are patrols, and see what every patrol sees
     local l = law.new(dice(0.9)) W = world() W.cops[1] = cop(-30, 5, {speed = 94 * KMH, dx = 1}) law.reset(l) law.rest(l, 45)
     local r = drive(l, W, 94, 9) check(#r.orders == 0, 'the first seconds after a chase: nobody minds a bit of speed')
     r = drive(l, W, 94, 14) check(#r.orders >= 1 and r.orders[1].act == 'stop', 'then it is after the player again')
-    l = law.new(dice(0.9)) W = world() W.cops[1] = cop(-30, 5) law.reset(l) law.rest(l, 45)
+    l = law.new(dice(0.9)) W = world() W.cops[1] = cop(-30, 5, {dx = 1}) law.reset(l) law.rest(l, 45)
     r = drive(l, W, 200, 6) check(#r.orders >= 1 and r.orders[1].act == 'stop', 'racing round them right after it: at once')
   end
   do
@@ -157,7 +198,8 @@ do
   check(r.evading == 2, 'driving on for a minute: did not stop, x' .. tostring(r.evading))
   check(r.orders[1] and r.orders[1].act == 'raise' and r.orders[1].heat == 2 and r.orders[1].t >= 15, 'and heat 2, after ' .. (r.orders[1] and math.floor(r.orders[1].t) or '-') .. ' s')
   l, W = law.new(dice(0.9)), world() W.chase.on = true
-  r = drive(l, W, 50, 20, function(W, t) W.chase.unseen = t end) check(#r.orders == 1 and r.orders[1].act == 'drop' and r.orders[1].t > 10, 'heat 1 and out of sight for 10 s: they let it go')
+  r = drive(l, W, 50, 30, function(W, t) W.chase.unseen = t end) check(#r.orders == 1 and r.orders[1].act == 'drop' and r.orders[1].t > 24 and r.orders[1].t < 26, 'heat 1 and never seen again: they let it go after 25 s, not before')
+  do local m, V = law.new(dice(1)), world(50) V.chase.on, V.chase.heat = true, 1 local at drive(m, V, 50, 45, function(V, t) V.chase.unseen = math.max(0, t - 40) end) check(law.dropsAfter(m, 1, 5) == 10 and law.dropsAfter(m, 4) == nil, 'later on 10 s are enough, and a real chase goes on: the escape bar knows both') end
   l, W = law.new(dice(0.9)), world() W.chase.on, W.chase.heat = true, 5
   r = drive(l, W, 94, 40, function(W, t) W.chase.unseen = t end) check(#r.orders == 0 and r.speeding == 2, 'heat 5: no orders from here, but the laws are counted')
 end
@@ -189,7 +231,7 @@ do
     local function hitAndStop(pay, cop)
       local hit
       return drive(l, W, 50, pay and 40 or 100, function(W, t)
-        if not hit and math.abs(car.x - W.me.x) < 4.6 then hit = t if cop then W.cops[1] = {id = 90, key = 90, x = W.me.x + 30, y = 5, z = 0, dx = 1, dy = 0, speed = 0, patrol = true} end end
+        if not hit and math.abs(car.x - W.me.x) < 4.6 then hit = t if cop then W.cops[1] = {id = 90, key = 90, x = W.me.x + 30, y = 5, z = 0, dx = -1, dy = 0, speed = 0, patrol = true} end end
         if hit then
           W.me.speed = 0 W.touching[1] = t < hit + 0.3 and 7 or nil
           if t > hit + 1 and not price then price = law.claim(l) and law.claim(l).price end

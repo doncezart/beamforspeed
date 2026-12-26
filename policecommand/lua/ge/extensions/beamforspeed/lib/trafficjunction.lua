@@ -93,33 +93,34 @@ function M.look(d)
   while true do
     local f = plan[i]
     if not f or base > 28 + d.v * d.v / 5 or f == e.back then return end
-    if e.dx * f.dx + e.dy * f.dy < 0.82 then break end
+    if roads.straight(e, f) < 0.82 then break end
     e, base, i = f, base + f.len, i + 1
   end
   if base < 0.5 then return end
   local first, total, j = e, base, i
-  while plan[j + 1] and plan[j].len < 7 and plan[j + 1] ~= plan[j].back and plan[j].dx * plan[j + 1].dx + plan[j].dy * plan[j + 1].dy < 0.94 do
+  while plan[j + 1] and plan[j].len < 7 and plan[j + 1] ~= plan[j].back and roads.straight(plan[j], plan[j + 1]) < 0.94 do
     total, j = total + plan[j].len, j + 1
   end
   local out = plan[j]
-  local angle = acos(clamp(first.dx * out.dx + first.dy * out.dy, -1, 1))
-  local right = first.dx * out.dy - first.dy * out.dx < 0
-  local lat = d.round and d.side or roads.lane(first, first.len, d.lane) + d.wobble
+  local fx, fy = roads.dir(first, first.len)
+  local ox, oy = roads.dir(out, 0)
+  local angle = acos(clamp(fx * ox + fy * oy, -1, 1))
+  local right = fx * oy - fy * ox < 0
+  local lat = d.round and d.side or roads.line(i > 2 and plan[i - 2] or i == 2 and d.e or d.prev, first, plan[i], first.len, d.lane) + d.wobble
   local radius = max(RADIUS, d.length * 1.3)
   local cut = clamp((radius + (right and lat or -lat)) * tan(min(angle, 2.3) / 2), 3.5, 14)
   local start = base - cut
   if start > 10 + d.v * d.v / 5 then return end
   -- where it ends: in the lane of the exit
   local g, s, k = out, cut, j
-  while s > g.len and plan[k + 1] and plan[k + 1] ~= g.back and g.dx * plan[k + 1].dx + g.dy * plan[k + 1].dy > 0.82 do s, k = s - g.len, k + 1 g = plan[k] end
+  while s > g.len and plan[k + 1] and plan[k + 1] ~= g.back and roads.straight(g, plan[k + 1]) > 0.82 do s, k = s - g.len, k + 1 g = plan[k] end
   if s > g.len * 0.95 then cut, s = cut - (s - g.len * 0.95), g.len * 0.95 end
   if cut < 1 then return end
   local a = d.bow
   if not a then a = {} d.bow = a end
-  local lane = min(d.lane, #g.lanes)
-  a.lat = roads.lane(g, s, lane) + d.wobble
+  a.lat = roads.line(k > 1 and plan[k - 1] or first, g, plan[k + 1], s, d.lane) + d.wobble
   a.x3, a.y3, a.z3 = roads.point(g, s, a.lat)
-  a.hx, a.hy = g.dx, g.dy
+  a.hx, a.hy = roads.dir(g, s)
   a.on, a.half, a.t, a.off = false, false, 0, 0
   if start < 0.3 then start = 0 end
   a.at, a.way = d.odo + start, total + cut - start
@@ -155,14 +156,16 @@ local ghost = {plan = {}, lane = 1, wobble = 0, v = 0, length = 4.5, width = 1.9
 -- the way from piece e over plan[i...k]. Points every 1.5 m with how far they are from the end of e
 local function movement(e, plan, i, k, lane, only) -- only: this one piece instead
   local out = only or plan[k]
-  local all = e.moves
-  if not all then all = {} e.moves = all end
+  lane = min(lane or 1, #e.lanes)
+  if not e.moves then e.moves = {} end
+  local all = e.moves[lane] -- every lane has its own way: one for all of them let cars in across somebody who came in the other lane
+  if not all then all = {} e.moves[lane] = all end
   local m = all[out]
   if m then return m end
   local d = ghost
   for n = #d.plan, 1, -1 do d.plan[n] = nil end
   for n = i, k do d.plan[#d.plan + 1] = only or plan[n] end
-  d.e, d.prev, d.arc, d.x, d.round, d.lane = e, nil, nil, nil, nil, min(lane or 1, #e.lanes)
+  d.e, d.prev, d.arc, d.x, d.round, d.lane = e, nil, nil, nil, nil, lane
   local back = min(BACK[e.two and 1 or 2], e.len)
   d.s = e.len - back
   d.lat, d.odo = roads.lane(e, d.s, d.lane), 0
@@ -362,7 +365,9 @@ function M.around(mind, d, place, must) -- must: a way in any case, also if it i
   local things = m
   for i = 1, #mind.drivers do
     local o = mind.drivers[i]
-    if o ~= d and o.x and not o.unseen and o.v < 1 and o.mode ~= 'wreck' and (o.x - d.x) ^ 2 + (o.y - d.y) ^ 2 < 1600 and (o.x - d.x) * d.hx + (o.y - d.y) * d.hy > 0 then m = m + 1 still[m] = o end
+    local listed = false -- the list is up to half a second old: one that has just become a wreck was on neither, and the way round led through it
+    if o.mode == 'wreck' then for k = 1, things do listed = listed or still[k] == o end end
+    if o ~= d and o.x and not o.unseen and o.v < 1 and not listed and (o.x - d.x) ^ 2 + (o.y - d.y) ^ 2 < 1600 and (o.x - d.x) * d.hx + (o.y - d.y) * d.hy > 0 then m = m + 1 still[m] = o end
   end
   for i = m + 1, #still do still[i] = nil end
   local steep = d.real and 0.55 or 0.8

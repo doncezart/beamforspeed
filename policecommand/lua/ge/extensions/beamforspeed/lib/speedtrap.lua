@@ -10,14 +10,15 @@ local M = {}
 
 local max, sqrt = math.max, math.sqrt
 
-M.FAST = 19                 -- m/s: the limit of the road has to be at least this (70 km/h)
+M.FAST = 16                 -- m/s: the limit of the road has to be at least this (60 km/h: nearly half of East Coast USA, 80 km/h roads are rarely straight there)
+M.CLEAR = 100               -- m of straight road before it, or he sees nobody long enough
 M.REACH, M.LOSE = 250, 300  -- m: he measures from here on; further away than this he gives up
 M.HIDDEN = 150              -- m: the one who hides sees the road only when they are near
 M.BLIND, M.BLIND_HIDDEN = 1.2, 2.5 -- s without seeing him until the measuring was for nothing. The hidden one has the wall he hides behind in his way
 M.HIDES = 0.5               -- how often it is an unmarked car in a hidden place instead of a patrol car beside the road
 M.TIME = 3                  -- s to slow down, whatever he does
-M.FIRST, M.EVERY = {70, 90}, {240, 240} -- s before the first one, and between two: at least, and up to so much more
-M.MIN, M.MAX = 450, 1100    -- m from the player: out of sight
+M.FIRST, M.EVERY = {45, 45}, {90, 90} -- s before the first one, and between two: at least, and up to so much more
+M.MIN, M.MAX = 400, 1300    -- m from the player: out of sight
 M.STAY, M.GONE = 240, 1300  -- s he waits for nobody; m from the player at which he packs up
 M.LEVEL = 12                -- m up or down: another road
 
@@ -50,6 +51,10 @@ end
 
 -- Does he still decide about the speed himself? So long the ordinary eyes of a patrol do not count, see range() in law.lua
 function M.decides(t, key) return t.key == key and (t.phase == 'waiting' or t.phase == 'laser') end
+
+-- Is there a speed gun the player can know of? 'gun': it stands there and waits for him, or has just dealt with him. Nobody knows of the hidden one before
+-- its laser was on him
+function M.known(t) return (t.phase == 'waiting' or t.phase == 'done') and not (t.hidden and not t.shown) and t.dist < M.LOSE end
 
 -- Is this an unmarked car the player cannot know of yet? Once the laser was on him it is no secret any more
 function M.secret(t, key) return t.key == key and t.hidden and t.phase == 'waiting' and not t.shown end

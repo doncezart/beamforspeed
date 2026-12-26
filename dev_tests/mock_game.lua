@@ -97,7 +97,7 @@ jsonWriteFile = function(f, t) saved = {f, deepcopy(t)} end
 local press
 local function ptr(v) return {[0] = v} end
 ui_imgui = setmetatable({BoolPtr = ptr, IntPtr = ptr, ImVec2 = function() return {} end, Cond_FirstUseEver = 1, Begin = function() return true end,
-  Button = function(t) if press and t:find(press, 1, true) then press = nil return true end return false end, Checkbox = nop, SliderInt = nop,
+  Button = function(t) if press and t:find(press, 1, true) then press = nil return true end return false end, Checkbox = function(t, p) assert(p, t) if press and t:find(press, 1, true) then press = nil p[0] = not p[0] return true end return false end, SliderInt = nop,
   Text = function(t) assert(type(t) == 'string') end, TextWrapped = function(t) assert(type(t) == 'string') end, SameLine = nop, Separator = nop, End = nop, SetNextWindowSize = nop, RadioButton2 = function(t, p, v) assert(p[0] and v) end,
   PushStyleVar1 = function(i, v) assert(i and type(v) == 'number') end, PopStyleVar = nop, PushStyleColor2 = nop, PopStyleColor = nop, ImVec4 = function(...) return {...} end},
   {__index = function(_, k) if k:find('^Col_') or k:find('^StyleVar_') then return 1 elseif k == 'uiscale' then return nil end error('unknown imgui call ' .. k) end})
@@ -395,6 +395,15 @@ check('one try, passed', idle() and #r == 1 and r[1].pass); check('cars removed,
 check('results saved with trace', saved and saved[1]:find('boxtest_') and #saved[2].tries[1].trace > 50)
 print('-- two speeds, two tries, cars reused'); ext.startAuto({50, 80}, 2); go(); frames(500, idle); check('four tries passed', #r == 4 and r[1].pass and r[4].pass and maxCars == 5 and r[1].contacts == 0)
 do local n = 0 for _ in pairs(TEXTS) do n = n + 1 end check('no names above the police cars (' .. n .. ')', n == 0) end ext.options({labels = true})
+do -- the switch in the police window is the road view of Beam for Speed: the old one showed nothing without a chase
+  local was, on_ = beamforspeed_main, false
+  local road = {isOn = function() return on_ end}
+  beamforspeed_main = setmetatable({roadView = road, toggleRoadView = function() on_ = not on_ end}, {__index = was})
+  press = 'Show the roads and where everybody'; frames(0.1); local first = on_
+  press = 'Show the roads and where everybody'; frames(0.1)
+  check('the switch in the police window turns the road view on and off', first and not on_)
+  beamforspeed_main = was
+end
 print('-- stop halfway'); ext.startAuto({80}, 1); go(); frames(10); press = 'Stop'; frames(0.1); check('stopped run was saved', saved[2].tries[1].reason == 'stopped by you' and #saved[2].tries[1].trace > 20); check('all cleaned up', idle() and count() == 1 and own.active == 1 and playerId == own.id)
 print('-- a police car is deleted by the user'); ext.startAuto({80}, 1); go(); frames(5); for id, c in pairs(cars) do if id ~= own.id and id ~= playerId then c:delete() break end end frames(0.1); check('all cleaned up', idle() and count() == 1 and own.active == 1)
 print('-- box me in, then squeeze'); own:place(vec3(positions.n3.x + 2.5, positions.n3.y, 0), quatFromDir(vec3(0, 1, 0), vec3(0, 0, 1))); go('Chase me'); frames(0.05); own.manual = 15; frames(25); local _, m = ext.getState(); check('running, still in own car', not idle() and playerId == own.id and count() == 4); own.manual = 0; frames(25); check('several plays used and announced', (RADIO or 0) >= 2); ext.stop(); check('own car kept', count() == 1); check('your drive was saved', saved[2].tries[1].mode == 'player' and #saved[2].tries[1].radio >= 2 and #saved[2].tries[1].trace > 100)

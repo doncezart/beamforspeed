@@ -637,9 +637,9 @@ end
 ---------------------------------------------------------------------------------------------------
 
 -- a line from every police car to the point it steers for, and dots along the route the suspect has planned
-function M.drawWorld(v)
+function M.drawWorld(v, police) -- police = the road view draws them already
   for i, u in ipairs(v.units) do
-    if not u.out and not u.joining and u.aimX and (u.wantSpeed or 0) > 0.5 then
+    if not police and not u.out and not u.joining and u.aimX and (u.wantSpeed or 0) > 0.5 then
       local c = v.colors[i]
       local aim = vec3(u.aimX, u.aimY, (u.aimZ or u.z) + 1)
       local ground = be:getSurfaceHeightBelow(aim)

@@ -7,7 +7,7 @@ local M = {}
 
 local roadnet = require('/lua/ge/extensions/policecommand/lib/roadnet')
 
-local sqrt, abs, min, max, floor, atan2 = math.sqrt, math.abs, math.min, math.max, math.floor, math.atan2
+local sqrt, abs, min, max, floor, atan2, sin, asin = math.sqrt, math.abs, math.min, math.max, math.floor, math.atan2, math.sin, math.asin
 local function clamp(v, lo, hi) return v < lo and lo or (v > hi and hi or v) end
 
 local STEP = 3            -- m between two points of a line, as in roadnet.lua
@@ -301,13 +301,17 @@ end
 -- more than a metre where the points are far apart, and by 10 m and more at a crossroads: good enough to chase somebody, not to race along
 -- the edge. So this puts points in between, on the bow. At a real corner it leaves one of the size that cars can drive there.
 local CORNER = 0.7 -- rad
+-- How far a point bends the piece beside it: at most so many times the piece on its other side. After a tight bend with points close together comes a straight
+-- street of 100 m: without this it went on bending, up to 6 m beside the road, through the front gardens of the houses
+local REACH = 2
 local function bowed(points, radii)
   local n, out = #points, {points[1]}
-  local tx, ty = {}, {} -- which way the road goes at every point. false: a corner
+  local tx, ty, near = {}, {}, {} -- which way the road goes at every point. false: a corner
   for i = 1, n do
     local a, b, c = points[max(1, i - 1)], points[i], points[min(n, i + 1)]
     local ax, ay, bx, by = b[1] - a[1], b[2] - a[2], c[1] - b[1], c[2] - b[2]
     local la, lb = sqrt(ax * ax + ay * ay), sqrt(bx * bx + by * by)
+    near[i] = la > 0.01 and lb > 0.01 and min(la, lb) * REACH or 1e9
     if la > 0.01 and lb > 0.01 then
       if abs(atan2(ax * by - ay * bx, ax * bx + ay * by)) > CORNER then tx[i] = false
       else -- the way of the shorter piece counts more
@@ -330,12 +334,13 @@ local function bowed(points, radii)
     if tx[i] == false then from = min(0.45, clamp((radii[i] or 3) * 2.2, 7, 14) / max(len, 0.01)) end
     if tx[i + 1] == false then to = 1 - min(0.45, clamp((radii[i + 1] or 3) * 2.2, 7, 14) / max(len, 0.01)) end
     local count = max(1, floor(len * (to - from) / 7 + 0.5))
+    local la, lb = min(len, near[i]), min(len, near[i + 1])
     for k = 0, count do
       local t = from + (to - from) * k / count
       if t > 0.001 and t < 0.999 then
         local t2, t3 = t * t, t * t * t
         local h1, h2, h3, h4 = 2 * t3 - 3 * t2 + 1, t3 - 2 * t2 + t, -2 * t3 + 3 * t2, t3 - t2
-        out[#out + 1] = {h1 * a[1] + h2 * len * ax + h3 * b[1] + h4 * len * bx, h1 * a[2] + h2 * len * ay + h3 * b[2] + h4 * len * by, a[3] + ez * t}
+        out[#out + 1] = {h1 * a[1] + h2 * la * ax + h3 * b[1] + h4 * lb * bx, h1 * a[2] + h2 * la * ay + h3 * b[2] + h4 * lb * by, a[3] + ez * t}
       end
     end
     out[#out + 1] = b
@@ -356,26 +361,32 @@ function Net:route(nodes, index, from)
   local p = line.points
   local r = setmetatable({net = self, line = line, length = line.length, nodes = nodes, nodeS = {}, half = {}, lo = {}, hi = {}, own1 = {}, own2 = {}, q = {}, limit = {}, two = {}, crest = {}, verge1 = {}, verge2 = {}, sweeps = 0}, Route)
   local k = 1
-  local function piece()
+  local function near(k, x, y) -- how far a place is from piece k (squared), and how far along that piece, 0 to 1
     local a, b = points[k], points[k + 1]
     local ex, ey = b[1] - a[1], b[2] - a[2]
-    local len = max(0.01, sqrt(ex * ex + ey * ey))
-    return a, ex / len, ey / len, len
+    local t = clamp(((x - a[1]) * ex + (y - a[2]) * ey) / max(1e-4, ex * ex + ey * ey), 0, 1)
+    return (a[1] + ex * t - x) ^ 2 + (a[2] + ey * t - y) ^ 2, t
   end
   r.nodeS[1] = 0
   for i = 1, #p do
-    local a, ex, ey, len = piece()
-    local t = (p[i][1] - a[1]) * ex + (p[i][2] - a[2]) * ey
-    while t > len and k < #points - 1 do -- halfway round a corner the next piece may be behind us: then we are at its start
-      k = k + 1
-      r.nodeS[k] = (i - 1) * STEP
-      a, ex, ey, len = piece()
-      t = (p[i][1] - a[1]) * ex + (p[i][2] - a[2]) * ey
+    -- On to the next piece as soon as that one is nearer. Not when this one is over: at a corner of more than 90 degrees it never is, and then all
+    -- of the way after it had the width and the limit of the piece before the corner
+    local d, t = near(k, p[i][1], p[i][2])
+    local on, m = true, nil
+    while on do
+      on = false
+      for ahead = 1, 3 do -- pieces can be shorter than the steps
+        if k + ahead < #points then
+          local d2, t2 = near(k + ahead, p[i][1], p[i][2])
+          if d2 <= d + 1e-6 then m, d, t, on = k + ahead, d2, t2, true break end
+        end
+      end
+      if on then for n = k + 1, m do r.nodeS[n] = (i - 1) * STEP end k = m end
     end
     local n1, n2 = nodes[k], nodes[k + 1]
     local edge = self.graph[n1] and self.graph[n1][n2] or {}
     local r1, r2 = radius[n1] or 3, radius[n2] or 3
-    local half = r1 + (r2 - r1) * clamp(t / len, 0, 1)
+    local half = r1 + (r2 - r1) * t
     local a1, a2 = ours(self, n1, edge)
     r.half[i], r.own1[i], r.own2[i], r.two[i] = half, a1 * half, a2 * half, not edge.oneWay
     r.limit[i] = edge.speedLimit or 14
@@ -477,7 +488,11 @@ end
 local WALL = 0.35            -- m more to an edge with no flat ground behind it, when he is fast: a bridge wall, a rail, a ditch
 M.EASY = 3                  -- m/s2 sideways that going over from one line to the other may take. See open()
 local AHEAD, CUT = 90, 1.1 -- points he looks ahead, and m over the edge at most
-local away, over = {}, {}
+M.FAST = 38                 -- m/s: from here on the line is evened out as well. Slower than that quick ways round things matter more: evened out everywhere he
+-- was wrecked 44 times in 200 starts instead of 28 (37 as it is now), and won 4 % of the time (6 % now)
+local away, over, push, held, want = {}, {}, {}, {}, {}
+local function soft(t) return t * t * (3 - 2 * t) end
+local function hardly(y) return 0.5 - sin(asin(1 - 2 * y) / 3) end -- back from soft()
 function Route:open(s, v, list, n, see, meet)
   if not self.near then return end
   local q, near, wide, part, count = self.q, self.near, self.wide.q, self.part, #self.q
@@ -485,6 +500,9 @@ function Route:open(s, v, list, n, see, meet)
   local to = min(count, from + AHEAD)
   if from >= to then return end
   local far = 1e6
+  local fast = v >= M.FAST
+  if fast then see = max(see, self.seenTo or 0) self.seenTo = see end -- what he has seen of the road he knows: a hedge that hides it again does not send him back to his own side
+  local even = fast and clamp(floor(v * 0.6 / STEP + 0.5), 4, 12) or 0 -- points to each side it is evened out over
   for i = from, to do away[i] = (i - 1) * STEP > see and 0 or far end
   for k = 1, n do
     local c = list[k]
@@ -496,7 +514,7 @@ function Route:open(s, v, list, n, see, meet)
       local at = s + (c.s - s) * v / max(1, v + vc) -- here they meet
       local a, b = at - meet * v * 0.8 - 8, at + 8 + vc * 0.4
       if vc < 1 then a, b = c.s - 10 - v * 0.6, c.s + 10 end
-      for i = max(from, floor(a / STEP) + 1), min(to, floor(b / STEP) + 2) do away[i] = 0 end
+      for i = max(from, floor(a / STEP) + 1 - even), min(to, floor(b / STEP) + 2 + even) do away[i] = 0 end
     end
   end
   for i = from + 1, to do away[i] = min(away[i], away[i - 1] + STEP) end
@@ -509,32 +527,61 @@ function Route:open(s, v, list, n, see, meet)
   local ramp = max(hard, v * sqrt(6 * most / M.EASY))
   -- where he stops looking the line is still the old one: without a way over to it there was a kink there, always as far ahead of him, and fast
   -- enough to see that far he braked for it on a straight
-  if to < count then for i = to, max(from, to - floor(ramp / STEP) - 1), -1 do away[i] = min(away[i], ((part[to + 1] or 0) + (to + 1 - i) * STEP / ramp) * ramp) end end
+  if to < count then for i = to, max(from, to - floor(ramp / STEP) - 1), -1 do away[i] = min(away[i], (hardly(part[to + 1] or 0) + (to + 1 - i) * STEP / ramp) * ramp) end end
+  -- How much of the whole road he takes, 0 to 1. One straight piece after the other, begun anew with every look: each joint is a kink, and at 190 km/h he
+  -- braked for it, down to 130 and up again. So when he is fast what is right in front of him stays, and further ahead it follows what is wanted now
+  local soon, last = hard / STEP, hardly(part[from - 1] or 0)
+  if fast then for i = from, to do want[i] = soft(clamp(away[i] / ramp, 0, 1)) end end
   for i = from, to do
-    part[i] = clamp(clamp(away[i] / ramp, 0, 1), part[i - 1] - STEP / hard, part[i - 1] + STEP / ramp)
+    if fast then
+      local all, was = 0, part[i] or 0
+      for j = -even, even do all = all + want[clamp(i + j, from, to)] end
+      part[i] = was + (all / (2 * even + 1) - was) * soft(clamp((i - from) / soon, 0, 1))
+    else
+      last = clamp(clamp(away[i] / ramp, 0, 1), last - STEP / hard, last + STEP / ramp)
+      part[i] = soft(last)
+    end
     -- over the edge
     local m, b, c = self.line.points[i], self.line.points[max(1, i - 4)], self.line.points[min(count, i + 4)]
     local ax, ay, bx, by = m[1] - b[1], m[2] - b[2], c[1] - m[1], c[2] - m[2]
     local turn = atan2(ay * bx - ax * by, ax * bx + ay * by) / (4 * STEP) -- + = to the right
-    local t = part[i]
-    local l = near[i] + (wide[i] - near[i]) * t * t * (3 - 2 * t)
+    local l = near[i] + (wide[i] - near[i]) * part[i]
     local side = turn > 0 and 1 or -1
     over[i] = abs(turn) > 0.007 and l * side > self.half[i] - EDGE - 0.35 and min(CUT, (side > 0 and self.verge2[i] or self.verge1[i]) or 0) * side or 0
     local out = l > 0 and 1 or -1
-    if v > 18 and ((out > 0 and self.verge2[i] or self.verge1[i]) or 0) < 0.4 then
-      over[i] = over[i] - out * max(0, l * out - max(0, self.half[i] - EDGE - WALL * clamp((v - 18) / 14, 0, 1)))
+    local room = (out > 0 and self.verge2[i] or self.verge1[i]) or 0
+    push[i] = 0
+    if room < 0 then over[i], push[i] = 0, -out * max(0, l * out - max(0, self.half[i] - EDGE + room - WALL * clamp((v - 18) / 14, 0, 1))) -- a wall inside the edge of the road
+    elseif v > 18 and room < 0.4 then
+      push[i] = -out * max(0, l * out - max(0, self.half[i] - EDGE - WALL * clamp((v - 18) / 14, 0, 1)))
     end
   end
+  -- Away from the edge: a post here and a rail there were each a little bend of their own, 30 m long, and at 190 km/h he braked for every one of them.
+  -- The faster he is, the earlier he moves over and the longer he stays there: the most of what is asked for within `reach` points, evened out over as many
+  local reach = fast and clamp(floor(v * 0.75 / STEP + 0.5), 5, 18) or 5
+  if fast then for i = from, to do
+    local lo, hi = 0, 0
+    for j = max(from, i - reach), min(to, i + reach) do
+      local x = push[j]
+      if x < lo then lo = x elseif x > hi then hi = x end
+    end
+    held[i] = lo + hi
+  end end
+  local moved = self.moved or {}
+  self.moved = moved
   for i = from, to do
-    local t = part[i]
-    local sum = 0
+    local sum, all, was, side = 0, 0, moved[i] or 0, fast and held or push
     for j = -5, 5 do sum = sum + (over[clamp(i + j, from, to)] or 0) end
-    q[i] = near[i] + (wide[i] - near[i]) * t * t * (3 - 2 * t) + sum / 11 * clamp((i - from) / 8, 0, 1)
+    for j = -reach, reach do all = all + side[clamp(i + j, from, to)] end
+    sum = sum / 11 + all / (2 * reach + 1)
+    if fast then was = was + (sum - was) * soft(clamp((i - from) / soon, 0, 1)) else was = sum * clamp((i - from) / 8, 0, 1) end
+    moved[i] = was
+    q[i] = near[i] + (wide[i] - near[i]) * part[i] + was
   end
-  q[from] = (q[from - 1] + q[from + 1]) * 0.5
+  if not fast then q[from] = (q[from - 1] + q[from + 1]) * 0.5 end
   if self.bent then for i = floor((from - 5) * STEP / 8), floor((to + 5) * STEP / 8) + 1 do self.bent[i] = nil end end -- see racePlan.lua
 end
-function Route:openAt(s) return self.part and self.part[clamp(floor(s / STEP) + 1, 1, #self.half)] or 0 end -- 1 = he has the whole road there
+function Route:openAt(s) return self.part and hardly(self.part[clamp(floor(s / STEP) + 1, 1, #self.half)] or 0) or 0 end -- 1 = he has the whole road there
 
 local function pick(list, s, n)
   local f = clamp(s / STEP, 0, n - 1.001)
@@ -545,6 +592,12 @@ function Route:raceAt(s) return pick(self.q, s, #self.q) end       -- where the 
 function Route:halfAt(s) return pick(self.half, s, #self.half) end
 function Route:ownAt(s) return pick(self.own1, s, #self.own1), pick(self.own2, s, #self.own2) end
 -- m beside the road, left and right, where the ground is known to be flat and empty: races.lua looks there while they drive. 0 = nobody knows, so no
+-- What races.lua found from point i to i + 2. A wall inside the edge counts a bit before and after it too.
+function Route:learn(i, side, v)
+  local t = side < 0 and self.verge1 or self.verge2
+  for k = i, i + 1 do t[k] = t[k] and t[k] < 0 and min(t[k], v) or v end
+  if v < 0 then for k = max(1, i - 2), i + 3 do t[k] = min(t[k] or 0, v) end end
+end
 function Route:vergeAt(s)
   local i, a, b = clamp(floor(s / STEP) + 1, 1, #self.half), self.verge1, self.verge2
   return min(a[i] or 0, a[i + 1] or 0), min(b[i] or 0, b[i + 1] or 0)

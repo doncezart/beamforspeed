@@ -16,6 +16,7 @@ local sin, cos, atan2, sqrt, abs, min, max, floor = math.sin, math.cos, math.ata
 local function clamp(v, a, b) return max(a, min(b, v)) end
 local MU, CARS, TIER, LOG, DT = tonumber(os.getenv('MU') or 1.12), tonumber(os.getenv('CARS') or 3), tonumber(os.getenv('TIER') or 2), os.getenv('LOG'), 1 / tonumber(os.getenv('FPS') or 50)
 local RAW = tonumber(os.getenv('RAW') or 1.7) -- what the game says the tyres hold; about 1.1 is what police cars report on asphalt
+WILD = {t = 0, sum = 0, deep = 0} -- off the road at more than 50 km/h: s, how far out times how fast, s more than 6 m out
 math.randomseed(tonumber(os.getenv('SEED') or 1)); ABLE = {0, 0, 0}
 
 local graph, pos, radius, grid = {}, {}, {}, {}
@@ -219,6 +220,7 @@ for di, d in ipairs(W.drives) do if not only or only == di then
             if sqrt((fx * c.vf - o.dx * o.v) ^ 2 + (fy * c.vf - o.dy * o.v) ^ 2) > 10 then s.civHard = s.civHard + 1 end end end end
       s.time = s.time + DT; s.gap = s.gap + min(400, away) * DT; if away < 40 then s.near = s.near + DT end
       if c.vf > 25 then s.fast = s.fast + DT end
+      if c.over > 1.2 and not T.wayOff and T.onRoad and c.vf > 14 then WILD.t, WILD.sum = WILD.t + DT, WILD.sum + (c.over - 1.2) * c.vf * DT; if c.over > 6 then WILD.deep = WILD.deep + DT end end
       if c.over > 1.2 and not T.wayOff and not c.off and c.vf > 14 and T.onRoad then c.off = true; s.out = s.out + 1; if c.vf > 22 then s.hard = s.hard + 1 end
         if LOG then print(string.format('  %s OFF t %.1f at %.0f %.0f  %.0f km/h given %.0f want %.0f  s %.0f l %.1f  ay %.1f of %.1f steer %.2f slide %.2f  you %.0f [%s|%s]', c.name, t, c.x, c.y, c.vf * 3.6, (c.given or 0) * 3.6, u.wantSpeed * 3.6, u.s, u.l, c.ay or 0, c.mu * (9.81 - c.fz), c.steer, atan2(c.vr, max(1, c.vf)), v * 3.6, u.text, u.limit or '-')) end
       elseif c.over < 0.2 then c.off = false end
@@ -244,3 +246,4 @@ if os.getenv('TAP') then
   for i = 1, min(12, #l) do print(string.format('   %5.1f s %4d x  %s', l[i][1], l[i][2], l[i][3])) end
 end
 for k, w in pairs(WHYS) do print(string.format('  %-28s %5.0f s  loses %6.0f m (net %.0f)', k, w[1], w[3], w[2])) end
+print(string.format('WILD off at speed %.1f s, weight %.0f, more than 6 m out %.1f s', WILD.t, WILD.sum, WILD.deep))

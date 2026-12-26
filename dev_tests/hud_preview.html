@@ -130,6 +130,7 @@ function modeFeed() { // what beamforspeed/main.lua sends
   if (q.has("law")) d.law = S.since > 0.4 ? { n: 5, text: "Ran a red light", seen: q.get("law") === "police", by: q.get("law") === "none" ? undefined : q.get("law") } : { n: 4, text: "x" }
   if (q.has("phone") && S.since > 0.3) d.phone = X.phone(q.get("phone"), S.since)
   if (q.has("fade")) d.fade = min(num("fade", 1), S.since)
+  if (q.has("laser")) d.detector = q.get("laser") === "calm" ? { kind: "laser", level: 0.45, speed: 62, limit: 80, text: "Speed gun ahead", calm: true } : q.get("laser") === "done" ? { kind: "laser", level: 0.6, speed: 74, limit: 80, text: "Slow enough. You can go", calm: true } : { kind: "laser", level: 0.66, speed: 99, limit: 80, text: "Speed gun. Slow down", left: 2 }
   if (c === "idle") Object.assign(d.nitro, { word: "" })
   if (q.has("city")) { // Round K: patrol cars with their range, where the camera looks, and with risk=0..1 something they may come after you for
     const cop = (id, ds, side, sees, range) => { const p = road(S.s + ds, side); return { kind: "patrol", id, x: p.x, y: p.y, vx: sin(p.h) * S.v, vy: cos(p.h) * S.v, range, sees } }, near = num("risk", 0)

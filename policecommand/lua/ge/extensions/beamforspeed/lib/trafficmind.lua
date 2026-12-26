@@ -124,12 +124,14 @@ function Mind:refresh(d, e, s, lane)
   d.e, d.s, d.lane, d.prev, d.hold, d.asks = e, s, lane, nil, nil, nil
   d.lat = roads.lane(e, s, lane) + d.wobble
   d.latWant, d.offLat, d.a, d.mode, d.till = d.lat, 0, 0, 'drive', 0
+  d.closeAt = 0
   d.v = e.limit * min(1, d.pace) * 0.9
   d.slow, d.side, d.round, d.stuck, d.done, d.lost, d.honk, d.smoked, d.ease, d.saw, d.heard, d.hazard = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false
   d.hug, d.roundAt, d.swing, d.shutAt, d.no, d.pins, d.turnWay, d.shaken, d.halted, d.toldAt, d.goes, d.reroute = nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
   d.backing, d.backTill, d.noBack, d.patient, d.faced, d.stood, d.hopeless = nil, nil, nil, nil, nil, nil, nil
   d.route, d.ri, d.goal, d.seek, d.boost, d.urgent, d.rush, d.drunk, d.siren = nil, nil, nil, nil, nil, nil, nil, nil, nil
-  d.arc, d.may = nil, nil
+  d.rounds = nil
+  d.arc, d.may, d.latV, d.yaw, d.skirts, d.skirtTo, d.skirtLat = nil, nil, nil, nil, nil, nil, nil
   clear(d.plan)
   self:plan(d)
   d.x, d.y, d.z, d.hx, d.hy = roads.pose(nil, e, d.plan[1], s, d.lat)
@@ -232,7 +234,7 @@ end
 local function leader(self, d, far, lat, lat2, from, less)
   from = from or 0
   local best, bestV, who
-  local avoid = d.arc and d.arc.avoid
+  local avoid, skip = d.arc and d.arc.avoid, d.skirts
   local e, base = d.e, -d.s
   local side = d.width / 2 + 0.35 - (less or 0)
   local lo, hi = min(lat, lat2 or lat) - side, max(lat, lat2 or lat) + side
@@ -242,7 +244,7 @@ local function leader(self, d, far, lat, lat2, from, less)
     if list then
       for k = 1, #list do
         local o = list[k]
-        if o ~= d and o.of ~= d and not (avoid and avoid[o.of or o] and abs(o.v) < 0.7) then
+        if o ~= d and o.of ~= d and not (avoid and avoid[o.of or o] and abs(o.v) < 0.7) and (o.of or o) ~= skip then
           local middle = base + o.s
           if middle > from and o.lat + o.width / 2 > lo and o.lat - o.width / 2 < hi then
             local gap = middle - (d.length + o.length) / 2
@@ -267,9 +269,22 @@ local function free(self, d, lat)
     if o ~= d and o.of ~= d and abs(o.s - d.s) < (o.length + d.length) / 2 + 2 + (o.s > d.s and max(0, d.v - o.v) * 0.8 or o.n and max(0, o.v - d.v) * 1.5 or 0) -- also one of us, fast from behind
       and o.lat + o.width / 2 > lo and o.lat - o.width / 2 < hi
       and not (o.of and o.s - d.s > (o.length + d.length) / 2 + 0.4 and (lat - d.lat) * (o.lat - d.lat) < 0 and abs(o.lat - d.lat) > 0.6) -- he faces us: away from him is always right
-      and (o.s > d.s or abs(o.lat - d.lat) > (o.width + d.width) / 2 - 0.3) then return false end -- whoever is right behind does not mind
+      and (o.s > d.s or abs(o.lat - d.lat) > (o.width + d.width) / 2 - 0.3) then return false, o end -- whoever is right behind does not mind
   end
   return true
+end
+
+-- the line of the lane goes over to where somebody is right beside us, as where two lanes become one: only as far as there is room
+local function squeeze(self, d, want)
+  local list, way = self.lists[d.e], want > d.lat and 1 or -1
+  for k = 1, #(list or '') do
+    local o = list[k]
+    if o ~= d and o.of ~= d and (o.lat - d.lat) * way > 0 and abs(o.s - d.s) < (o.length + d.length) / 2 + 0.5 then
+      local most = o.lat - way * ((o.width + d.width) / 2 + 0.15)
+      if (want - most) * way > 0 then want = (most - d.lat) * way > 0 and most or d.lat end
+    end
+  end
+  return want
 end
 
 -- as far to the side as this car can go: the outer edge, on a wide one-way road for the inner lane the other one
@@ -290,20 +305,22 @@ local function hazards(d, on) d.hazard = on end
 local function junction(self, d)
   if d.hold and d.odo > d.holdEnd then leaveJunction(d) end
   local reach = d.v * d.v / 4 + 14
+  local sees = d.sees -- where it had to stop when it looked last. Reach gets less as it slows down: without this it forgot the junction, sped up, saw it again, braked...
+  d.sees = nil
   local e, base = d.e, d.e.len - d.s
   for i = 1, #d.plan do
     local node, onto = e.b, d.plan[i]
-    if base > reach and not (base < 30 and node.place and order.blocked(self, node.place)) then break end
+    if base > reach and not (sees and d.odo + base < sees) and not (base < 30 and node.place and order.blocked(self, node.place)) then break end
     local line = base - max(node.r, 2.5) - 1.5 - d.length / 2
     if line > -1 and self.light and not d.wild and not d.urgent then
       local light = self.light(e.a.id, node.id)
-      if light == 'stop' or light == 'slow' and line > d.v * d.v / 6 then d.why, d.whom, d.may = 'light', nil, nil return max(0, line) end
+      if light == 'stop' or light == 'slow' and line > d.v * d.v / 6 then d.why, d.whom, d.may, d.sees = 'light', nil, nil, d.odo + base + 1 return max(0, line) end
     end
     if node.place and node.place ~= d.hold then
       local isIn = line < -2 or i == 1 and e.a.place == node.place
       if e.setback then line = min(line, base - e.setback - d.length / 2) end -- others turn across the end of this road
       local stop = order.ask(self, d, e, i, base, line, isIn)
-      if stop then return stop end
+      if stop then d.sees = d.odo + base + 1 return stop end
     end
     e, base = onto, base + onto.len
   end
@@ -568,16 +585,19 @@ local function parks(o) -- it stands and will not move on by itself. o may be th
   return o.mode == nil and (o.kind ~= 'me' or not o.clock or o.standsAt ~= nil and o.standsAt < o.clock - 3) or o.hopeless or o.mode == 'wreck' or o.mode == 'stop' or o.mode == 'pull' or stands(o)
 end
 
--- Metres until d is past `who` and whatever stands right behind it, if there is room to pull in again there. nil: that is a queue
+-- Metres until d is past `who` and whatever stands right behind it, if there is room to pull in again there. nil: that is a queue.
+-- Then: how far the others of that group stick out, left and right (a tow truck is wider than the car it has come for)
 local function past(self, d, gap, who, v)
+  local lo, hi = math.huge, -math.huge
   local lane, far = roads.lane(d.e, d.s, d.lane), gap + who.length
   local need = d.length + 5 + max(0, v) * 0.6
   for _ = 1, 4 do
     local g, ov, o = leader(self, d, far + need, lane, nil, far + d.length / 2 - 0.5)
-    if not g then return far end
-    if g - far >= need or ov > max(1.5, v + 1) then return far end
+    if not g then return far, lo, hi end
+    if g - far >= need or ov > max(1.5, v + 1) then return far, lo, hi end
     if abs(ov) > 0.5 or not parks(o) then return end
     far = max(far, g + o.length)
+    if o.lat and o.width and (o.e == nil or o.e == d.e) then lo, hi = min(lo, o.lat - o.width / 2), max(hi, o.lat + o.width / 2) end
   end
 end
 
@@ -643,18 +663,44 @@ function Mind:pinned(d)
   if d.mode ~= 'drive' or d.backing then return end
   d.pins = self.time - (d.pinAt or -100) < 40 and (d.pins or 0) + 1 or 1
   d.pinAt = self.time
-  if d.pins <= 2 and clearBehind(self, d, 5.5) then
+  if d.pins == 1 then d.pinX, d.pinY, d.pinBack = d.x, d.y, nil end
+  local dead = d.pinBack and d.x and (d.x - d.pinX) ^ 2 + (d.y - d.pinY) ^ 2 < 0.09 -- neither forward nor back: this car is done for, no use trying on
+  if not dead and d.pins <= 2 and clearBehind(self, d, 5.5) then
+    d.pinBack = true
     d.backing, d.backTill, d.backMost = d.odo, self.time + 4, 2.5
     d.round, d.side, d.passing, d.stuck, d.faced = nil, nil, nil, nil, nil
     self:tell(d, 'cannot move, a little way back')
-  elseif d.pins > 3 then
+  elseif dead or d.pins > 3 then
     mode(self, d, 'wreck', 1e9)
     d.slow, d.wreckAt, d.arc = 0, self.time, nil
     leaveJunction(d)
     order.forget(d)
     hazards(d, true)
+    if d.real then d.rollTill, d.rollFrom = self.time + 15, d.odo end
+    d.gaveUp = (d.gaveUp or 0) + 1
+    if d.gaveUp <= 3 then d.tryAgain = self.time + 10 + 10 * d.gaveUp end -- it may only have been wedged between others
     self:tell(d, 'cannot move at all, gives up')
   end
+end
+
+-- A car that has given up is let roll to the side, out of the junction and out of the lane, as people do: nobody has to stand behind it for good.
+-- Returns how fast and how far to steer (-1 to 1, + = right), or nil: it stays where it is now
+function Mind:roll(d)
+  local place, far = false, d.odo - (d.rollFrom or d.odo)
+  if self.time > d.rollTill or far > 25 then d.rollTill = nil return end
+  for i = 0, 1 do
+    local e = i == 0 and d.e or d.plan[1]
+    if e then for k = 1, 2 do local n = k == 1 and e.a or e.b if n.place and (n.x - d.x) ^ 2 + (n.y - d.y) ^ 2 < (max(n.r, 3) + 5) ^ 2 then place = true end end end
+  end
+  local to = edge(self, d)
+  if not place and far > 2 and abs(to - d.lat) < 0.5 then d.rollTill = nil return end
+  local gap = leader(self, d, 8, d.lat, clamp(to, d.lat - 1, d.lat + 1))
+  if gap and gap < 1.5 then return 0, 0 end
+  local x, y, _, hx, hy = self:ahead(d, 6)
+  local over = clamp(to - d.lat, -2, 2)
+  x, y = x + hy * over, y - hx * over
+  local rx, ry = x - d.x, y - d.y
+  return 1.4, clamp((rx * d.hy - ry * d.hx) / max(1, sqrt(rx * rx + ry * ry)) * 1.6, -1, 1)
 end
 
 -- Somebody in a hurry comes up behind a slow one: the next lane, or past it on the other side when nobody comes
@@ -730,10 +776,14 @@ local function goRound(self, d, gap, who, sure)
   end
   local reach = hisLat and (hisWidth + d.width) / 2 + 0.4 -- more than leader() looks to the side, or the thing itself would be "somebody who comes"
   if not reach then d.no = 'off the road' return end
-  local far = past(self, d, gap, who, 0)
+  local far, lo, hi = past(self, d, gap, who, 0)
   if not far then
     d.no = 'a queue behind it'
     return
+  end
+  local function clears(side) -- where it is past all of them on that side
+    local edge = side > 0 and hi or -lo
+    return side * max(hisLat * side + reach, edge + d.width / 2 + 0.4)
   end
   if gap < 3.2 and d.v < 0.5 and d.real and waited < 12 then -- too close to steer round it: a little way back first, if nobody is there
     d.no = 'too close'
@@ -742,12 +792,12 @@ local function goRound(self, d, gap, who, sure)
     end
     return
   end
-  local own = hisLat + self.side * reach
+  local own = clears(self.side)
   if abs(own) <= out and free(self, d, own) and not leader(self, d, far + d.length, own) then -- nobody else has to wait
-    d.passing, d.side, d.round, d.no = nil, own, d.odo + far + d.length + 1.5, nil
+    d.passing, d.side, d.round, d.no, d.rounds = nil, own, d.odo + far + d.length + 1.5, nil, o
     return
   end
-  local lat = hisLat - self.side * (reach + (waited > 9 and 0 or 0.3))
+  local lat = clears(-self.side) - self.side * (waited > 9 and 0 or 0.3)
   if abs(lat) > out then d.no, d.shutAt = 'the whole road is blocked', d.shutAt or self.time return end
   if not free(self, d, lat) then
     d.no = 'somebody beside'
@@ -758,12 +808,173 @@ local function goRound(self, d, gap, who, sure)
   other = other and (other.of or other)
   local meet = max(waited > 14 and 35 or 60, far + 20 - (ov or 0) * (far + 10) / (waited > 14 and 6 or 4.5)) -- after a while it takes a smaller gap: the others see it and brake
   if not g or g > meet or g > 15 and ov > 1 and not other.backing or ov > -0.5 and not other.backing and g > far + d.length + 12 then
-    d.passing, d.side, d.round, d.no, d.shutAt = nil, lat, d.odo + far + d.length + 1.5, nil, nil
+    d.passing, d.side, d.round, d.no, d.shutAt, d.rounds = nil, lat, d.odo + far + d.length + 1.5, nil, nil, o
     order.passes(o, self.time)
     return
   end
   d.no = 'somebody comes'
   if waited > 3 and sure then order.gate(self, d, o) end
+end
+
+-- The lane it should be in there. Where the number of lanes changes the shares of the road change, too: it takes the one that lies in front of it, or
+-- the one for the turn it is about to make. Without that a car going straight on over a crossing went right, left and right again
+local function pickLane(self, d, e)
+  local n = #e.lanes
+  local was = d.prev and #d.prev.lanes or n
+  if n == 1 then return 1 end
+  if n == was then return min(d.lane, n) end
+  local f, best, cost = d.plan[1], 1, nil
+  local bend = f and f ~= e.back and roads.straight(e, f) or 1
+  local fx, fy, gx, gy = 0, 0, 0, 0
+  if bend < 0.82 then
+    fx, fy = roads.dir(e, e.len)
+    gx, gy = roads.dir(f, 0)
+    return (fy * gx - fx * gy) * self.side > 0 and 1 or n -- to the near side from the outer lane, across the road from the inner one
+  end
+  for i = 1, n do
+    local c = abs(roads.lane(e, 0, i) - d.lat)
+    if f then
+      local to, there = roads.lane(e, e.len, i), 99
+      for k = 1, #f.lanes do there = min(there, abs(roads.lane(f, 0, k) - to)) end
+      c = c + there
+    end
+    if not cost or c < cost - 0.05 then best, cost = i, c end
+  end
+  return best
+end
+
+-- Where it wants to be beside the middle of the road. The width of a road and the number of its lanes change from point to point, at a junction for 14 m or
+-- so. Somebody who drives followed all that would weave: people go straight through. So it is the middle over a stretch before and behind it, and a short
+-- piece with more lanes than the roads before and after it counts as a wide place on the way from the one to the other
+local WIDE = roads.WIDE
+local function lat1(self, d, e, s, lane)
+  local p, f = e == d.e and d.prev or nil, e == d.e and d.plan[1] or nil
+  if e ~= d.e and #e.lanes > 1 and e.len < WIDE then
+    p = d.e
+    for i = 1, #d.plan do
+      if d.plan[i] == e then f = d.plan[i + 1] break end
+      p = d.plan[i]
+    end
+  end
+  return roads.line(p, e, f, s, lane)
+end
+local function laneAt(self, d)
+  local e, s = d.e, d.s
+  local here = lat1(self, d, e, s, d.lane)
+  local reach = clamp(d.v * 1.3, 8, 22)
+  local sum, n = here, 1
+  for k = 1, 2 do -- before it, as far as it goes straight on
+    local q, at = e, s + reach * k / 2
+    for i = 1, 4 do
+      if at <= q.len then break end
+      local f = d.plan[i]
+      if not f or f == q.back or roads.straight(q, f) < 0.9 or #f.lanes ~= #q.lanes and f.len >= WIDE and #f.lanes > 1 then at = q.len break end
+      at, q = at - q.len, f
+    end
+    sum, n = sum + lat1(self, d, q, min(at, q.len), d.lane), n + 1
+  end
+  local p = d.prev
+  for k = 1, 2 do -- and behind it
+    local at = s - reach * k / 2
+    if at >= 0 then sum = sum + lat1(self, d, e, at, d.lane)
+    elseif p and p ~= e.back and roads.straight(p, e) > 0.9 and (#p.lanes == #e.lanes or e.len < WIDE) then sum = sum + roads.lane(p, max(0, p.len + at), min(d.lane, #p.lanes))
+    else sum = sum + lat1(self, d, e, 0, d.lane) end
+    n = n + 1
+  end
+  local out = max(0, roads.half(e, s) - d.width / 2 - 0.1)
+  return clamp(sum / n + d.wobble, -out, out)
+end
+
+-- How fast may it go so that it is over at the side before its front is there? Beside it: at a walk if it is tight, else like anybody
+local function before(d, o) return (o.x - d.x) * d.hx + (o.y - d.y) * d.hy - (d.length + (o.length or o.long)) / 2 end -- m from bumper to bumper
+local function beside(d, o, to)
+  if not o.x or not d.x then return 99 end
+  local ahead = before(d, o)
+  if ahead < -d.length - 2 or ahead > 60 then return 99 end
+  local move = abs(to - d.lat) - 0.35 -- the last bit is no matter
+  if move > 0.05 then return max(1.5, (ahead - 0.8) / (0.5 + move / 1.2)) end
+  return 9 + max(0, ahead) * 0.4
+end
+
+-- Something stands in the way and the road beside it is wide enough: it swings round without stopping first, like anybody would. Returns where to drive.
+-- d.skirts = what it goes round, d.skirtTo = odo at which it is past it. Over the middle of the road only when nobody comes.
+-- What needs more than that (a queue, no room, somebody who comes) is for goRound()
+local SKIRT, EASY = 0.45, 0.55 -- m between the two cars at least, and so much more where the road has it: a real car steers a little later than it means to
+local function stopped(self, o) -- it stands and is no part of the traffic that is about to go on
+  o = o.of or o
+  if abs(o.v or 0) > 0.6 then return false end
+  if o.kind ~= 'me' then return parks(o) end
+  local stood = o.standsAt and self.time - o.standsAt or 0
+  local e = o.e
+  if e and #e.b.out > 2 and e.len - o.s < 25 then return stood > 8 end -- he waits at the junction like everybody: nobody pushes past him there
+  return stood > 1.2
+end
+local function skirt(self, d, lane)
+  local o = d.skirts
+  if o then
+    if d.odo > d.skirtTo or o.gone or not stopped(self, o) and abs(o.v or 0) > 1.5 then d.skirts, d.skirtTo, d.skirtLat = nil, nil, nil
+    else
+      local _, _, next = leader(self, d, 6 + d.v * 1.5, d.skirtLat) -- somebody else is there: stop, and look again
+      if not next or abs(next.v) > 1 then return d.skirtLat end
+      d.skirts, d.skirtTo, d.skirtLat = nil, nil, nil
+      return
+    end
+  end
+  if d.arc and (d.arc.on or d.arc.at - d.odo < 12 + d.v) or d.hold or d.backing or d.drunk then return end
+  local gap, v, who = leader(self, d, clamp(10 + d.v * 4, 18, 75), lane)
+  if not gap or not who.lat or not who.s or not stopped(self, who) then return end
+  o = who.of or who
+  local e, side = who.of and o.e and o.e.back or who.e or d.e, self.side
+  if not e or not e.lanes then return end
+  local reach = (who.width + d.width) / 2 + SKIRT
+  local out = roads.half(e, clamp(who.s, 0, e.len)) - d.width / 2 - 0.1
+  local function beyond(way)
+    local to = who.lat + way * reach
+    return abs(to) <= out and clamp(to + way * EASY, -out, out) or to
+  end
+  local own, across = beyond(side), beyond(-side)
+  local far = past(self, d, gap, who, 0) -- with whatever stands right behind it
+  if not far then return end -- a queue
+  local long = far + d.length + 2
+  far = far + d.length + 3
+  local base, q = d.e.len - d.s, d.e
+  for i = 1, #d.plan do -- not over a junction: there it is a matter of turns, see trafficjunction.lua
+    if base > far then break end
+    if #q.b.out > 2 and not (d.hold and base < 8) then return end
+    q = d.plan[i]
+    base = base + q.len
+  end
+  local lat, cost
+  local function look(to, least)
+    if abs(to) > out or abs(to - lane) > 6 then return end
+    local c = abs(to - lane) + least
+    if cost and c >= cost then return end
+    d.skirts = o -- it does not count itself
+    local g, ov, other = leader(self, d, far + 6, to)
+    d.skirts = nil
+    if g and abs(ov) < 1.5 and g < far + 4 then return end -- it is shut there as well, or that is a queue
+    if e.two and to * side < d.width / 2 - 0.5 then -- over the middle
+      local v1 = max(d.v, 4)
+      local time = far / v1 + 0.8
+      d.skirts = o
+      g, ov = leader(self, d, far + 25 + 20 * time, to)
+      d.skirts = nil
+      if g and ov < -0.3 and g < far + (4 - ov) * time then return end
+      if g and ov >= -0.3 and ov < 1 and g < far + 8 then return end
+    end
+    if not free(self, d, d.lat + clamp(to - d.lat, -1.2, 1.2)) then return end
+    lat, cost = to, c
+  end
+  look(own, 0)
+  look(across, 0.6)
+  if not lat then return end
+  local move = abs(lat - d.lat)
+  if gap < 1.5 + move * 1.9 and move > 0.35 then return end -- too close to steer round it
+  if self.tellSkirt then self.tellSkirt(d, o, lat) end
+  d.skirtLeast = who.lat + (lat > who.lat and reach or -reach)
+  d.skirts, d.skirtTo, d.skirtLat = o, d.odo + long, lat
+  d.stuck = nil
+  return lat
 end
 
 -- Before a copy turns round: does anybody drive into the other lane here within the next 4 s, also out of the junction or from behind?
@@ -962,6 +1173,13 @@ function Mind:untie(d)
   end
 end
 
+-- v0, or v if that is less. CAUSE = what holds it back most, for roadview.lua: it shows why somebody brakes
+local CAUSE
+local function lower(v0, v, why)
+  if v < v0 then CAUSE = why return v end
+  return v0
+end
+
 function Mind:think(d, S)
   if d.swing or d.turnWay then d.a = 0 return end
   local me = self.me
@@ -983,70 +1201,111 @@ function Mind:think(d, S)
   if d.backing then return goBack(self, d) end
   local e, pace = d.e, d.boost and max(1, d.pace) * d.boost or d.pace
   local v0, dare = e.limit * pace, (d.wild or d.rush) and 1.3 or 1
-  if d.slow then v0 = min(v0, d.slow) end
-  if d.shaken then if self.time < d.shaken then v0 = v0 * 0.6 else d.shaken = nil end end
+  CAUSE = 'limit'
+  if d.slow then v0 = lower(v0, d.slow, d.mode) end
+  if d.shaken then if self.time < d.shaken then v0 = lower(v0, v0 * 0.6, 'shaken') else d.shaken = nil end end
   -- bends and slower roads ahead
   local base, piece, far = e.len - d.s, e, 15 + d.v * d.v / 5
   local late = d.real and d.v * 0.45 or 0 -- a real car answers late, more so at a low frame rate: one shot over a T junction into a pole
   far = far + late
   order.look(d)
-  if d.arc then v0 = min(v0, sqrt((d.arc.speed * dare) ^ 2 + 4 * max(0, d.arc.at - d.odo - late))) end
+  if d.arc then v0 = lower(v0, sqrt((d.arc.speed * dare) ^ 2 + 4 * max(0, d.arc.at - d.odo - late)), 'turn') end
+  -- the bend of the road itself, here and at the end of this piece. In a turn of a junction the turn counts
+  local curved = not (d.arc and d.arc.on)
+  if e.ma and curved then
+    v0 = lower(v0, roads.bend(e, d.s + d.v * 0.5) * dare, 'bend')
+    if not (d.arc and d.arc.at < d.odo + base) then v0 = lower(v0, sqrt((e.vb * dare) ^ 2 + 4 * max(0, base - late)), 'bend') end
+  end
   for i = 1, #d.plan do
     if base > far then break end
     local f = d.plan[i]
     local c = roads.corner(piece, f)
+    if f.ma and not (d.arc and base < d.arc.at + d.arc.way - d.odo) then
+      v0 = lower(v0, sqrt((f.va * dare) ^ 2 + 4 * max(0, base - late)), 'bend')
+      v0 = lower(v0, sqrt((f.vb * dare) ^ 2 + 4 * max(0, base + f.len - late)), 'bend')
+    end
     local slow = min(c.speed * dare, f.limit * pace * 1.15)
-    if slow < 100 and not (d.arc and base < d.arc.at + d.arc.way - d.odo) then v0 = min(v0, sqrt(slow * slow + 4 * max(0, base - c.cut - late))) end
+    if slow < 100 and not (d.arc and base < d.arc.at + d.arc.way - d.odo) then v0 = lower(v0, sqrt(slow * slow + 4 * max(0, base - c.cut - late)), slow < c.speed * dare and 'slower road' or 'bend') end
     piece, base = f, base + f.len
   end
-  if #d.plan == 0 and base < far then v0 = min(v0, sqrt(4 * max(0, base - 6))) d.done = not d.goal end -- the road ends here
+  if #d.plan == 0 and base < far then v0 = lower(v0, sqrt(4 * max(0, base - 6)), 'road ends') d.done = not d.goal end -- the road ends here
   if d.real and d.plan[1] and d.plan[1] == e.back and e.len - d.s < far then -- a real car cannot turn on the spot there: to and fro, like everybody has to
-    v0 = min(v0, sqrt(4 * max(0, e.len - d.s - 6)))
+    v0 = lower(v0, sqrt(4 * max(0, e.len - d.s - 6)), 'road ends')
     if e.len - d.s < 8 and d.v < 1 and d.mode == 'drive' then return self:turnBack(d) end
   end
   if S.clouds and #S.clouds > 0 then
-    if inSmoke(S, d.x, d.y) then v0 = min(v0, 5) hazards(d, true) d.smoked = true
-    elseif inSmoke(S, d.x + d.hx * (8 + d.v), d.y + d.hy * (8 + d.v)) then v0 = min(v0, 7)
+    if inSmoke(S, d.x, d.y) then v0 = lower(v0, 5, 'smoke') hazards(d, true) d.smoked = true
+    elseif inSmoke(S, d.x + d.hx * (8 + d.v), d.y + d.hy * (8 + d.v)) then v0 = lower(v0, 7, 'smoke')
     elseif d.smoked then d.smoked = nil hazards(d, d.mode == 'stop' or d.mode == 'block') end
   end
   for i = 1, #(S.oil or '') do
     local c = S.oil[i]
     local fwd, side = (c.x - d.x) * d.hx + (c.y - d.y) * d.hy, (c.x - d.x) * d.hy - (c.y - d.y) * d.hx
-    if fwd > 0 and fwd < 35 and abs(side) < c.r + 1 then v0 = min(v0, 6) end
+    if fwd > 0 and fwd < 35 and abs(side) < c.r + 1 then v0 = lower(v0, 6, 'oil') end
   end
 
-  local lane = roads.lane(e, d.s, d.lane) + d.wobble
+  local lane = laneAt(self, d)
   if d.arc and d.side and (d.mode == 'aside' or d.mode == 'pull' or d.mode == 'stop') then d.side = nil end -- a turn starts from the lane, never from the edge
+  if d.mode == 'drive' and not d.side and not d.round then
+    local to = skirt(self, d, lane)
+    if to then
+      lane = to
+      v0 = lower(v0, beside(d, d.skirts, to), 'goes round')
+    end
+  elseif d.skirts then d.skirts, d.skirtTo, d.skirtLat = nil, nil, nil end
+  if d.round and d.side and d.rounds and not (d.arc and d.arc.on) then v0 = lower(v0, beside(d, d.rounds, d.side), 'goes round') elseif not d.round then d.rounds = nil end
   local want = d.side or lane
   d.beside = nil
   if not d.side and d.mode == 'drive' and abs(lane - d.lat) > 0.9 and not free(self, d, lane) then -- somebody is beside it
     want = d.lat
+    if d.skirts and d.x and d.skirts.x then
+      local least = d.skirtLeast
+      local ok, by = free(self, d, least)
+      if ok then want = least -- a little closer to it will do
+      elseif (least - d.lat) * (lane - d.lat) > 0 and abs(by.v) > 1 and before(d, d.skirts) > -1 then -- it cannot get over any further until that one is gone: not on into the thing itself
+        v0 = lower(v0, max(0, (before(d, d.skirts) - 1) * 0.5), 'beside')
+      end
+    end
     if e.two and d.lat * self.side < 0.4 and not (d.arc and d.arc.on) then -- and it is on the wrong side: nobody passes a queue there, it falls back behind them
       d.beside = d.beside0 or self.time
-      v0 = min(v0, 2)
+      v0 = lower(v0, 2, 'beside')
       if self.time - d.beside > 2 and d.v < 0.5 and not (d.noBack and self.time < d.noBack) and clearBehind(self, d, 5) then
         d.backing, d.backTill, d.backMost, d.noBack = d.odo, self.time + 5, 5, self.time + 12
       end
     end
   end
+  if not d.side and d.mode == 'drive' and abs(want - d.lat) > 0.1 then want = squeeze(self, d, want) end
   d.beside0 = d.beside
   if d.drunk and not d.side then -- all over the road
     local out = max(0, roads.half(e, d.s) - d.width / 2 - 0.2)
     want = clamp(lane + math.sin(d.odo / (9 + d.v) + d.n) * 1.5, -out, out)
   end
-  if d.hug and not d.side then if self.time < d.hug then want = edge(self, d) else d.hug = nil end end
+  if d.hug and not d.side and not d.skirts then if self.time < d.hug then want = edge(self, d) else d.hug = nil end end
   local gap, v, who = leader(self, d, 15 + d.v * 4, d.lat, clamp(want, d.lat - 1, d.lat + 1))
+  if gap and gap < 9 and not who.of and who.x and who.hx and d.x then -- close up it is the cars themselves that count: a queue in a tight turn stands nearer than along the road
+    local rx, ry, dot = who.x - d.x, who.y - d.y, who.hx * d.hx + who.hy * d.hy
+    if dot > 0 and rx * d.hx + ry * d.hy > 0 then
+      gap = min(gap, sqrt(rx * rx + ry * ry) - (d.length + who.length) / 2 * sqrt((1 + dot) / 2) - (d.width + who.width) / 2 * sqrt(max(0, 1 - dot) / 2))
+    end
+  end
   if gap and who.of and gap < 70 and not d.side and d.mode == 'drive' and abs(d.lat - lane) < 1.3 then d.hug = self.time + 1.5 end -- somebody comes round something on our side: over to the edge
   if gap and d.v < 2.5 and who.of and abs(v) < 2.5 and abs(who.lat - d.lat) > (who.width + d.width) / 2 + 0.05 and (want - d.lat) * (who.lat - d.lat) <= 0 then
     local g, ov, o = leader(self, d, 15, d.lat, nil, gap + (d.length + who.length) / 2 + 0.1) -- somebody who faces us, and there is just room beside: slowly past
     if g and abs(o.lat - d.lat) > (o.width + d.width) / 2 + 0.05 then g, ov, o = nil, nil, nil end
-    gap, v, who, v0 = g, ov, o, min(v0, 2)
+    gap, v, who, v0 = g, ov, o, lower(v0, 2, 'narrow')
+  end
+  -- Beside something parked, 10 cm nearer than planned (a real car does not hit its line to the centimetre): it is not in our way when there is room between
+  -- the two. It stood there for good, too close to steer, and everybody behind it as well
+  if gap and gap < 9 and d.v < 4 and d.mode == 'drive' and not who.of and who.lat and who.width and abs(v) < 0.5 and parks(who)
+    and abs(who.lat - d.lat) > (who.width + d.width) / 2 + 0.1 and (want - d.lat) * (who.lat - d.lat) <= 0.1 then
+    gap, v, who = leader(self, d, 15 + d.v * 4, d.lat, nil, nil, 0.25)
+    v0 = lower(v0, 2.5, 'narrow')
   end
   -- cars on no road at all, or in the middle of a corner
   for i = 1, #self.things do
     local t = self.things[i]
     local rx, ry = t.x - d.x, t.y - d.y
-    if rx * rx + ry * ry < 625 and abs(t.z - d.z) < 4 and not (d.arc and d.arc.avoid and d.arc.avoid[t] and t.speed < 0.7) then
+    if rx * rx + ry * ry < 625 and abs(t.z - d.z) < 4 and not (t == d.skirts and abs(d.lat - d.skirtLat) < 1.5 + max(0, rx * d.hx + ry * d.hy - (d.length + t.long) / 2) * 0.5) and not (d.arc and d.arc.avoid and d.arc.avoid[t] and t.speed < 0.7) then
       local fwd, side = rx * d.hx + ry * d.hy, rx * d.hy - ry * d.hx
       if fwd > 0 and abs(side) < (d.width + (t.span or t.wide)) / 2 + 0.2 then
         local g = fwd - (d.length + t.long) / 2
@@ -1057,7 +1316,7 @@ function Mind:think(d, S)
   d.skips = nil
   local goes = d.goes and self.time < d.goes
   if goes then
-    v0 = min(v0, 2.5)
+    v0 = lower(v0, 2.5, 'goes first')
     if gap and who.n and gap < 6 and v < 1 and d.goesHard and not d.real and not (who.of or who).real and self.me and (self.me.x - d.x) ^ 2 + (self.me.y - d.y) ^ 2 > 300 * 300 then gap, v, who = nil, nil, nil -- two copies far from the player, and nothing else has helped
     elseif gap and gap < 6 then
       local g, ov, o = leader(self, d, 15, d.lat, nil, nil, 0.3) -- just past each other
@@ -1067,7 +1326,7 @@ function Mind:think(d, S)
   if d.x then
     local g, ov, o = self:across(d)
     if g and (not gap or g < gap - 0.5) then
-      if goes and (not d.real or g > 1) and not (o.mode == 'wreck' and o.real) then v0 = min(v0, 2)
+      if goes and (not d.real or g > 1) and not (o.mode == 'wreck' and o.real) then v0 = lower(v0, 2, 'goes first')
       else gap, v, who, d.skips = g, ov, o, g > 1 or not d.real end
     end
   end
@@ -1075,7 +1334,7 @@ function Mind:think(d, S)
     local g, o = turnsAhead(self, d)
     if g then
       if not gap or g < gap then gap, v, who = max(0.3, g), 0, o end
-      v0 = min(v0, g < 1 and 0.2 or 6)
+      v0 = lower(v0, g < 1 and 0.2 or 6, 'turner')
       if g < -1.5 and d.v < 0.4 then giveRoom(self, d, min(5, -g)) end
     end
   end
@@ -1084,12 +1343,19 @@ function Mind:think(d, S)
   local parked = who and abs(v) < 0.5 and parks(who) and (known(self, who) and 'known' or 'parks')
   d.why, d.whom = d.mode ~= 'drive' and d.mode or gap and 'ahead' or 'road', who and (who.of or who)
   local a = follow(d, v0, gap and parked and not d.round and max(0.4, gap - max(4, 7.5 - d.gap)) or gap, v or 0)
+  -- by = what decides now, room = m to who is ahead, stop = m to where it has to stand. For roadview.lua only
+  d.by, d.v0, d.room, d.stop = gap and a < follow(d, v0) - 0.05 and 'ahead' or CAUSE, v0, gap, nil
   local line = d.mode ~= 'wreck' and junction(self, d)
-  if line then a = min(a, follow(d, v0, line + d.gap, 0)) end
+  if line then
+    local b = follow(d, v0, line + d.gap, 0)
+    d.stop = line
+    if b < a then a, d.by = b, d.why end
+  end
   if #self.gates > 0 and d.x and d.mode == 'drive' and not d.round and not d.hold and not d.wild and not d.urgent then
     local stop, o = order.yields(self, d)
     if stop then
-      a = min(a, follow(d, v0, stop + d.gap, 0))
+      local b = follow(d, v0, stop + d.gap, 0)
+      if b < a then a, d.by, d.stop = b, 'lets others past', stop end
       if stop < 2 and not (gap and gap < 4) then d.why, d.whom, line = 'lets others past', o, line or stop end
     end
   end
@@ -1100,11 +1366,19 @@ function Mind:think(d, S)
       local out = edge(self, d)
       d.side = free(self, d, out) and out or nil
     end
-    a = min(a, follow(d, v0, left + d.gap, 0))
+    local b = follow(d, v0, left + d.gap, 0)
+    if b < a then a, d.by, d.stop = b, 'arrives', left end
   end
   if d.mode == 'aside' and d.v > (d.slow or 0) + 1 then a = min(a, d.slow < 8 and -5.5 or -1.8) end
   if d.mode == 'stop' or d.mode == 'pull' and d.slow == 0 then a = min(a, d.v > 0.3 and -3.2 or 0) end
-  if d.mode == 'wreck' then a = -8 end
+  if d.mode == 'wreck' then
+    a = -8
+    if d.tryAgain and self.time > d.tryAgain and not d.lost then
+      d.tryAgain, d.rollTill, d.wreckAt, d.pins, d.pinBack = nil, nil, nil, 0, nil
+      back(self, d)
+      self:tell(d, 'tries again')
+    end
+  end
   d.a = clamp(a, -8, d.push or 2)
   if (d.wild or d.rush) and d.mode == 'drive' and not line and not left and not (who and not who.of and not parks(who) and v < 2) then overtake(self, d, gap, v, who, v0) end
 
@@ -1131,17 +1405,28 @@ function Mind:think(d, S)
     d.hopeless = d.stood and not d.kept and (d.knot or d.done and self.time - d.stood > 5 or d.halted and self.time - d.halted > (d.asks and 45 or 60) or self.time - d.stood > 40 and (not who or who.of or parks(who))) or nil -- the first of a queue: traffic.lua may send it somewhere else when nobody sees it
     if not d.round then d.roundAt = self.time end
     if d.round and d.stood and self.time - max(d.stood, d.roundAt or 0) > 4 and free(self, d, lane) then d.round, d.side, d.passing, d.stuck = nil, nil, nil, nil end -- that went wrong: it looks again
+    if d.round and parked and gap < 5 and d.stood and self.time - d.stood > 1.5 and (who.of or who) ~= d.rounds and not d.backing then -- halfway round, and the next one of them sticks out further: it plans again, for that one
+      d.round, d.side, d.passing, d.stuck = nil, nil, nil, self.time - 6
+    end
     if parked and gap < 14 + d.v * 2.2 and not line and not d.round then
       if d.v < 1.5 or parked ~= 'known' then d.stuck = d.stuck or self.time end
       if d.hold then -- in the middle of a junction: the junction knows a way, or it goes back out of it
         if self.time > (d.tryAt or 0) then
           d.tryAt = self.time + 1
+          if d.arc and d.arc.px and d.stuck and self.time - d.stuck > 5 and d.v < 0.3 then d.arc, d.stuck = nil, self.time - 3.5 end -- a way round that leads nowhere: look again
           local way = not (d.arc and d.arc.px) and order.around(self, d, d.hold, true)
           if way == 'clear' then goRound(self, d, gap, who, parked == 'known')
           elseif way then if not order.meets(d, d.hold, way, self) then d.arc = way end
           elseif d.stuck and self.time - d.stuck > 5 and d.odo < (d.holdFrom or 0) then order.leave(d) -- not in it yet: somebody else first
-          elseif d.stuck and self.time - d.stuck > 3 and not (d.noBack and self.time < d.noBack) and clearBehind(self, d, 5) then
-            d.backing, d.backTill, d.backMost, d.noBack = d.odo, self.time + 5, 5, self.time + 8
+          elseif d.stuck and self.time - d.stuck > 3 and not (d.noBack and self.time < d.noBack) then
+            if clearBehind(self, d, 5) then d.backing, d.backTill, d.backMost, d.noBack = d.odo, self.time + 5, 5, self.time + 8
+            else -- somebody close behind: he shall make room, and until then we take what there is
+              local waits = self.time - d.stuck
+              giveRoom(self, d, 5)
+              for m = 3, 1.5, -0.5 do
+                if waits > 6 and not d.backing and clearBehind(self, d, m + 0.8) then d.backing, d.backTill, d.backMost, d.noBack = d.odo, self.time + 4, m, self.time + 6 end
+              end
+            end
           end
         end
       else goRound(self, d, gap, who, parked == 'known') end
@@ -1168,8 +1453,8 @@ end
 
 local function step(self, d) -- onto the next piece of road
   d.prev, d.e, d.straight = d.e, table.remove(d.plan, 1), nil
-  d.lane = min(d.lane, #d.e.lanes)
   self:plan(d)
+  d.lane = pickLane(self, d, d.e)
 end
 
 local function stepBack(self, d) -- reversing over the start of this piece onto the one before
@@ -1189,13 +1474,26 @@ local function sideways(self, d, dt) -- a car that stands cannot move over
     return
   end
   local most = min(d.mode == 'drive' and ((d.wild or d.rush) and 2.8 or 1.1) or d.quick or 1.6, ((d.creeps or d.faced and not d.real) and 0.35 or 0.05) + abs(d.v) * (d.round and (d.v < 4 and 0.6 or 0.45) or 0.28))
-  d.lat = d.lat + clamp(d.latWant - d.lat, -most * dt, most * dt)
+  if d.skirts then most = max(most, min(1.7, abs(d.v) * 0.5)) end
+  -- it begins and ends softly, as with a steering wheel
+  local want, v = clamp((d.latWant - d.lat) * 1.7, -most, most), d.latV or 0
+  local acc = (abs(want) < abs(v) and 4 or 2.4) * dt
+  v = v + clamp(want - v, -acc, acc)
+  if abs(d.v) < 0.1 and not d.creeps then v = clamp(v, -most, most) end
+  d.latV = v
+  d.lat = d.lat + v * dt
 end
 
 local function here(d)
   local a = d.arc
   if a and a.on then d.x, d.y, d.z, d.hx, d.hy = order.beside(a, clamp((d.odo - a.at) / a.len, 0, 1)) return end
   d.x, d.y, d.z, d.hx, d.hy = roads.pose(d.straight ~= d.e and d.prev or nil, d.e, d.plan[1], d.s, d.lat) -- straight: its curve has ended on this piece
+  local q = d.yaw or 0 -- the nose points where it goes, also when it moves over
+  if abs(q) > 0.002 then
+    local hx, hy = d.hx + d.hy * q, d.hy - d.hx * q
+    local n = 1 / sqrt(hx * hx + hy * hy)
+    d.hx, d.hy = hx * n, hy * n
+  end
 end
 
 function Mind:along(d, way) -- so far along the pieces of road
@@ -1236,6 +1534,8 @@ function Mind:move(d, dt)
   if a and a.on and d.arc then self:turned(d, (d.odo - a.at) / a.len) end
   if d.s > d.e.len then d.s, d.v = d.e.len, 0 end
   sideways(self, d, dt)
+  local q = a and a.on and 0 or v > 0.3 and clamp((d.latV or 0) / max(v, 2), -0.4, 0.4) or d.yaw or 0
+  d.yaw = (d.yaw or 0) + (q - (d.yaw or 0)) * min(1, max(0, v) * dt / 1.2)
   here(d)
 end
 
@@ -1305,33 +1605,53 @@ function Mind:ahead(d, metres) -- a place further on along its way
     s, prev, i = s - e.len, e, i + 1
     e = d.plan[i]
   end
-  return roads.pose(prev, e, d.plan[i + 1], s, d.round and d.side or d.lat)
+  local lat, want = d.round and d.side or d.lat, d.latWant or d.lat
+  if not d.round and d.mode == 'drive' and abs(want - lat) > 0.1 then -- it is on its way to the side: that is how far it will have come there
+    local t = min(1, metres / max(9, d.v * 1.8))
+    lat = lat + (want - lat) * t * t * (3 - 2 * t)
+  end
+  return roads.pose(prev, e, d.plan[i + 1], s, lat)
 end
 
 -- Somebody who is in our way without being on our way: in the middle of a junction, across the road, turning round. Metres, his speed our way, who
 local spots = {}
 function Mind:across(d)
   local reach, n = min(26, 9 + d.v * 1.6 + d.v * d.v / 9), 0
-  for i = 1, #self.drivers do
-    local o = self.drivers[i]
-    if o ~= d and o.x and not o.unseen and abs(o.z - d.z) < 4 and not (d.arc and d.arc.avoid and d.arc.avoid[o] and o.v < 0.7) and (o.hold or o.mode == 'wreck' or o.turnWay or o.swing or o.mode == 'stop') then
+  local close, now = d.close, self.time
+  if not close or now > d.closeAt or now < d.closeAt - 1 then -- who is round here at all: a few times a second is enough, everybody with everybody every time is not cheap
+    if not close then close = {} d.close = close end
+    d.closeAt = now + 0.25 + (d.n % 5) * 0.02
+    local far, c = (reach + 22) ^ 2, 0
+    local x, y = d.x, d.y
+    for i = 1, #self.drivers do
+      local o = self.drivers[i]
+      if o.x and o ~= d and (o.x - x) ^ 2 + (o.y - y) ^ 2 < far then c = c + 1 close[c] = o end
+    end
+    for i = c + 1, #close do close[i] = nil end
+  end
+  for i = 1, #close do
+    local o = close[i]
+    if o ~= d and o.x and not o.unseen and o ~= d.skirts and abs(o.z - d.z) < 4 and not (d.arc and d.arc.avoid and d.arc.avoid[o] and o.v < 0.7) then
       local rx, ry = o.x - d.x, o.y - d.y
-      if rx * rx + ry * ry < (reach + 4) ^ 2 and rx * d.hx + ry * d.hy > -1 and not (o.e == d.e and o.mode == 'drive' and not o.turnWay) then
-        if n == 0 then -- our way, every two metres
-          for k = 1, floor(reach / 2) do
-            local p = spots[k] or {}
+      local r2 = rx * rx + ry * ry
+      local odd = (o.hold or o.mode == 'wreck' or o.turnWay or o.swing or o.mode == 'stop') and not (o.e == d.e and o.mode == 'drive' and not o.turnWay)
+      -- and somebody who goes our way close by, in the next lane or out of another road: where the lanes come together the one behind lets him in
+      -- somebody who stands and waits on another road, but his body is where we want to drive: not into him. After a while we creep on, else two could wait for each other for good
+      local stands = not odd and o.e ~= d.e and abs(o.v) < 0.5 and o.mode ~= 'park' and d.real and (d.v > 0.5 or not d.stood or now - d.stood < 6)
+      if (stands and r2 < (reach + 4) ^ 2 or odd and r2 < (reach + 4) ^ 2 or not odd and r2 < 169 and d.v > 0.1 and o.mode ~= 'park' and o.hx * d.hx + o.hy * d.hy > 0.2 and (o.e ~= d.e or abs(o.lat - d.lat) > 0.6) and abs(rx * d.hy - ry * d.hx) > 0.6 and abs(rx * d.hy - ry * d.hx) < 5) and rx * d.hx + ry * d.hy > (odd and -1 or 0.5) then
+        local long, wide = o.wreckLong or o.length, o.wreckWide or o.width
+        for k = 1, floor(min(reach, sqrt(r2) + 5) / 2) do
+          local p = spots[k]
+          if k > n then -- our way, every two metres and only as far as somebody is there
+            p = p or {}
             spots[k], n = p, k
             p.x, p.y, p.z, p.hx, p.hy = self:ahead(d, k * 2)
           end
-        end
-        local long, wide = o.wreckLong or o.length, o.wreckWide or o.width
-        for k = 1, n do
-          local p = spots[k]
           local qx, qy = o.x - p.x, o.y - p.y
           local along = p.hx * o.hx + p.hy * o.hy
           local cross = abs(p.hx * o.hy - p.hy * o.hx)
           local beside = abs(qx * p.hy - qy * p.hx)
-          if abs(qx * p.hx + qy * p.hy) < 1.1 and beside < (d.width + abs(along) * wide + cross * long) / 2 + 0.2 then
+          if abs(qx * p.hx + qy * p.hy) < 1.1 and beside < (d.width + abs(along) * wide + cross * long) / 2 + (odd and 0.2 or stands and -0.15 or 0) then
             local gap = k * 2 + qx * p.hx + qy * p.hy - (d.length + abs(along) * long + cross * wide) / 2
             local soon = o.v < 1.5 or o.v * (gap / max(2, d.v)) < long / 2 + 3 -- else it is gone until we are there
             local mutual = o.whom == d and (o.mode == 'drive') and d.n < o.n and (o.v > 1.5 or beside > (d.width + abs(along) * wide + cross * long) / 2 - 0.3) -- each waits for the other: this one goes, if it does not go right through him
@@ -1437,7 +1757,7 @@ function Mind:update(dt, S)
       local far = me and (me.x - d.x) ^ 2 + (me.y - d.y) ^ 2 or 0
       d.nextThink = far < 200 * 200 and 0.1 or far < 400 * 400 and 0.2 or 0.35
       self:think(d, S)
-      if d.ease and self.time < d.ease then d.a = min(d.a, -1) end
+      if d.ease and self.time < d.ease and d.a > -1 then d.a, d.by = -1, 'falls back' end
     end
     if not d.real and d.mode ~= 'park' then -- every: nobody looks at it, then it moves less often
       local every, owed = d.every or 1, (d.owed or 0) + dt

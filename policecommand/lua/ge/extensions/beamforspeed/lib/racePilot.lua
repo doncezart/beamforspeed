@@ -36,6 +36,7 @@ local COVER, COVERS = 1.2, 4 -- m he moves over for that at most, and s between 
 -- skill: 0 to 1, for somebody with a name. nil: an ordinary racer. It is how much of the grip he uses, how late he brakes and how little he waits for the
 -- player, nothing his car does not have. The last on the list (0.55) drives like a calm racer, the first (0.94) a bit better than a wild one. The gas is
 -- the same for everybody: all of it. With less for the weaker ones every rival with a name was slower than a racer out of the traffic, and never used his nitrous
+M.CLEAR, M.JOINT = 25, 7 -- m/s over a junction somebody crosses when the way is free by then, and m/s2 he counts on before it
 local function skilled(style, skill)
   local base = M.STYLES[style] or M.STYLES.calm
   if not skill then return base end
@@ -428,7 +429,7 @@ function M.drive(p, r, me, others, him, o, dt)
   p.jam = jam and (p.jam or 0) + dt or max(0, (p.jam or 0) - (v > 2.5 and 2 or 0.3) * dt)
   p.spare = p.jam > M.STUCK and 4 or max(0, (p.spare or 0) - dt) -- once begun he finishes it
   local spare = p.spare > 0 and M.SPARE or 0
-  local function verge(at) local a, b = r:vergeAt(at) return max(a, spare), max(b, spare) end
+  local function verge(at) local a, b = r:vergeAt(at) return a < 0 and a or max(a, spare), b < 0 and b or max(b, spare) end
   local out = p.jam > (p.shut and M.SHUT or 8)
   if out then speed = max(speed, 3.5) end
   -- Nose to nose, or no way past from so close: back a few metres, then there is room to go round
@@ -449,7 +450,9 @@ function M.drive(p, r, me, others, him, o, dt)
   -- over a junction while others cross it: with a look, and so that he can still stop
   local joint = plan.n > 0 and plan.cross
   if joint and joint > s then
-    local look_ = sqrt(style.plan.cross ^ 2 + 2 * 5 * max(0, joint - s - 12))
+    -- his way through is worked out already, behind the one or in front of him: he only takes the edge off. Without one: ready to stop
+    local clear = (plan.danger or 1) < 0.05 and not plan.yields
+    local look_ = sqrt((clear and M.CLEAR or style.plan.cross) ^ 2 + 2 * M.JOINT * max(0, joint - s - 12))
     if look_ < speed then speed, p.why = look_, 'junction' other = max(other, v - look_) end
   end
   -- The driver in the car is told only about those the plan does not clear. Told about everybody he takes them straight on, sees somebody come

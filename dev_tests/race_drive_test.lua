@@ -697,6 +697,7 @@ local function pickRoad()
   end
 end
 local worked, frames = 0, 0
+POSTS_ = tonumber(env_('POSTS'))
 core_camera = {getPosition = function() return eyes.at end, getForward = function() return eyes.to end}
 local function frame(want, civ, his)
   W.time = W.time + DT
@@ -714,6 +715,13 @@ local function frame(want, civ, his)
       c.split = side > 0 and 1 or -1
     end
     local info = races.info()
+    -- POSTS=0.15: so many of the places beside the road have a post or a rail close to the edge, as he finds them in the game. Without it the sides are empty
+    if POSTS_ and info.way and not rawget(info.way, 'posts') then
+      local way, learn = info.way, info.way.learn
+      way.posts = true
+      local function chance(i, k) local x = sin(i * 12.9898 + k * 78.233) * 43758.5453 return x - floor(x) end
+      way.learn = function(r, i, side, v) return learn(r, i, side, chance(i, side) < POSTS_ and -0.6 * chance(i, side + 5) or v) end
+    end
     if info.way and info.pilot and info.pilot.s then
       local _, _, z1, dx, dy = info.way:at(info.pilot.s - 4, 0) local _, _, z2 = info.way:at(info.pilot.s + 4, 0)
       c.z, c.slope = (z1 + z2) / 2, clamp((z2 - z1) / 8, -0.2, 0.2) * (sin(c.h) * dx + cos(c.h) * dy)

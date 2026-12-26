@@ -26,6 +26,7 @@ local DRAIN, DRAIN_WAIT = 0.18, 1.2         -- per s, once nobody has seen anyth
 local AREA, GROW, WIDEST = 120, 5.5, 450    -- m, m/s, m: how far round the last known place they look. The circle on the map is the same one
 local EXITS = 4                             -- every so many cars watch the junctions just outside instead
 local MAIN = 0.6                            -- a road this big (see size) is always driven along
+local HID = 0.4                             -- times as quickly noticed by a patrol that only passes, for somebody in a good hideout
 local STILL = 1.2                           -- the time runs this much faster for somebody who stands still where nobody sees it
 
 function M.range(level) return 130 + 5 * level end -- m
@@ -46,6 +47,7 @@ function Search:start(sus, level, net)
   self.sus, self.net, self.routes, self.phoned, self.checked, self.from = sus, net, 0, nil, nil, 0
   self.active, self.suspicion, self.time, self.level, self.begun = true, 0, 0, level, level
   self.lookIn, self.next, self.unseenFor, self.stillFor = 0, 0, 99, 0
+  self.passers, self.turn = {}, 0
   self.passIn, self.been, self.near, self.area, self.clue, self.told = M.every(level) * 0.5, {}, nil, nil, nil, false
   self.dx, self.dy, self.moved = sus.dx, sus.dy, sus.moved
   self:centre(sus.x, sus.y, sus.z, AREA)
@@ -88,8 +90,8 @@ end
 function Search:look(dt, sus, units, o)
   local range = M.range(self.level)
   self.lookIn = self.lookIn - dt
-  if self.lookIn <= 0 and units[1] then
-    self.lookIn, self.next = LOOK, self.next % #units + 1
+  if self.lookIn <= 0 then self.lookIn, self.next = LOOK, units[1] and self.next % #units + 1 or 0 end
+  if self.lookIn == LOOK and units[1] then
     local u = units[self.next]
     local rate = M.rate(u, sus, range, o.off)
     u.glimpse = rate > 0 and self.clear(u, sus) and rate or nil
@@ -102,6 +104,27 @@ function Search:look(dt, sus, units, o)
       u.glimpsedAt = self.time
       all = all + u.glimpse
       if u.glimpse > best then best, by = u.glimpse, u end
+    end
+  end
+  -- Patrols of the traffic that only pass by have eyes as well: they have heard whom everybody is looking for. One look each in turn
+  local others, seen = o.others, self.passers
+  if others and others[1] then
+    if self.lookIn == LOOK then
+      self.turn = (self.turn or 0) % #others + 1
+      local c = others[self.turn]
+      if c.patrol and not c.out and abs((c.z or 0) - (sus.z or 0)) < 14 then
+        local rate = M.rate(c, sus, range, o.off) * (o.hideout and HID or 1)
+        local e = seen[c.key] or {}
+        seen[c.key] = e
+        e.rate, e.at = rate > 0 and self.clear(c, sus) and rate or 0, self.time
+      end
+    end
+    for i = 1, #others do
+      local e = others[i].patrol and seen[others[i].key]
+      if e and e.rate > 0 and self.time - e.at < LOOK * #others + 0.3 then
+        all = all + e.rate
+        if e.rate > best then best, by = e.rate, others[i] end
+      end
     end
   end
   local rate = by and best + 0.25 * min(2, all - best) or 0 -- more eyes see more
@@ -118,7 +141,7 @@ function Search:look(dt, sus, units, o)
   if self.suspicion > CLUE and rate > 0 then -- what they saw, and where. They only know the place, not where it goes from there
     local last = self.checked -- they were there a moment ago and found nothing: not again so soon
     if (not self.clue or gap(self.clue, sus) > 25) and not (last and self.time - last.time < AGAIN and gap(last, sus) < 40) then
-      self.clue = {x = sus.x, y = sus.y, z = sus.z, time = self.time, all = not by} -- all: only the helicopter saw it, any car may go
+      self.clue = {x = sus.x, y = sus.y, z = sus.z, time = self.time, all = not by or by.patrol} -- all: only the helicopter or somebody who passed by saw it, any car may go
       self.checked = self.clue
       self:centre(sus.x, sus.y, sus.z, 90)
     end
@@ -404,7 +427,7 @@ end
 -- Every frame of a search
 ---------------------------------------------------------------------------------------------------
 
--- o: hideout (it is in a good one), level, net, off (it is off the road), air (the helicopter sees it), touched (a police car touches it). Returns true when it is found.
+-- o: others (police cars that are not part of the chase and only pass: {key, x, y, z, dx, dy, patrol = true}), hideout (it is in a good one), level, net, off (it is off the road), air (the helicopter sees it), touched (a police car touches it). Returns true when it is found.
 function Search:update(dt, sus, units, o)
   self.time, self.net, self.sus, self.routes = self.time + dt, o.net, sus, 0
   self.level = max(o.level, self.begun - 2) -- the heat cools down quickly out of sight, the search does not

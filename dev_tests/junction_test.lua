@@ -69,6 +69,17 @@ do
   check(ran == 0, ran .. ' drove in at red')
   tell('with traffic lights', 60, a, b, c, d2, e)
 end
+do -- a real car stops in one go too: its view got shorter as it slowed down, so it forgot the junction, gave gas, saw it again, braked
+  local a, flips, stood = nil, 0, nil
+  rush(four, cross, {arms[1]}, 1, nil, 60, {light = function() return 'stop' end, each = function(t, S, m, list)
+    local d = list[1]
+    if a and a > 0.3 and d.a < -0.3 then flips = flips + 1 end
+    a = d.a
+    if d.a < -0.3 then d.v = max(0, d.v - 0.05) end -- like a real car whose brakes take more than was asked for
+    if not stood and d.v < 0.3 then stood = t end
+  end})
+  check(flips <= 1 and stood and stood < 45, string.format('at red it brakes %d times and stands after %.0f s', flips, stood or -1))
+end
 print(string.format('\n%d ok, %d failed', good, bad))
 if bad > 0 then error('failed') end
 ]=], '=junctions'))()

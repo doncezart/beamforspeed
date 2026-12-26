@@ -53,6 +53,17 @@ check(status({arrest = 0.4}) == 'busting', 'stands still: the arrest meter fills
 check(status({arrest = 1, caught = true}) == 'busted', 'caught: busted')
 local d = f:build(input({unseen = 20, lost = true, lostFor = 15, giveUp = 60}))
 check(d.esc == 0.25 and d.escIn == 45, 'a quarter of the escape is done, 45 s left')
+local function away(o) o = f:build(input(o)) return o.esc, o.escIn end
+local e, left = away({unseen = 1, trail = 10, giveUp = 40})
+check(e == 0, 'out of sight for a moment only: no bar yet')
+e, left = away({unseen = 5, trail = 10, giveUp = 40})
+check(e == 0.1 and left == 45, 'the bar moves as soon as they lose sight, while they still have the trail')
+e = away({unseen = 12, lost = true, lostFor = 2, trail = 10, giveUp = 40})
+check(e == 0.24, 'and goes on from there in the search')
+e, left = away({unseen = 5, trail = 10, giveUp = 40, dropAt = 20})
+check(e == 0.25 and left == 15, 'they will give it up after 20 s: the bar counts to that')
+e, left = away({unseen = 19.9, lost = true, lostFor = 9.9, trail = 10, giveUp = 40, dropAt = 20})
+check(e > 0.99 and left <= 1, 'and is full when they do')
 d = f:build(input())
 check(d.esc == 0 and d.escIn == nil, 'seen again: the bar is empty')
 

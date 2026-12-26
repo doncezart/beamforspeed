@@ -11,7 +11,7 @@
 //                key = "o" opens and closes it, say = "Mechanic: on my way": shown as a call for some seconds}
 //   data.car = {level 0..10, part 0..1 of the next one}: how well the police know this car. Nothing at level 0
 //   data.unit = "points" (freeplay): every sum is points, "1,250 pts", also in the sentences of others. data.free without it: no sums at all
-//   data.card = the panel beside a racer's car {id, name, style, his, mine, kind, kindKey, go, goKey, dare}, its place comes with hud.pose(p), p[7..10]: see carcard.lua
+//   data.card = the panel above a racer's car {id, name, style, his, mine, kind, kindKey, go, goKey, dare}, its place comes with hud.pose(p), p[7..10]: see carcard.lua
 //   data.target = a money transport nearby, data.rewards.items / mult / chain = what is running right now: dev_tests/INTERFACES.md, Round W
 //   data.fuel (or data.pump) = {title, part 0..1, litres, cost, price, key, on, full, broke} while he stands at a pump: dev_tests/INTERFACES.md, Round X
 //   data.fade = 0..1: black over the whole page. It goes away by itself when nothing is sent any more
@@ -27,7 +27,7 @@
   const Z = root.BeamForSpeedStyle, { C, tint, text, width, fit, digits, bar: meter, icon, calm, commas } = Z
   const INK = C.ink, SOFT = C.soft, FAINT = C.faint, GHOST = C.ghost, EDGE = C.line, ACCENT = C.accent, RED = C.danger, GREEN = C.good
   const STRONG = Z.FACE.strong, RACE = Z.FACE.race, { slab, steps, loud } = Z
-  const { min, max, round, floor, ceil, abs, exp, hypot, atan2 } = Math
+  const { min, max, round, floor, ceil, abs, exp, hypot } = Math
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v)
   const list = v => (Array.isArray(v) ? v : v && typeof v === "object" ? Object.values(v) : [])
 
@@ -178,18 +178,18 @@
   }
 
   // -------------------------------------------------------------------------------------------------------------------------------
-  // The panel beside a racer's car (carcard.lua): his car against the player's, which race it shall be, the key that asks him. It stands beside the car, away from
-  // the road ahead, and a thin line leads to his roof. The place comes with every picture of the game (BeamForSpeedPose); here it is only moved, and painted when a
-  // word on it changes. Out of the picture (behind, beside the camera) it waits at the edge of the screen on his side
+  // The panel above a racer's car (carcard.lua): his car against the player's, which race it shall be, the key that asks him. It hovers right above his roof and goes
+  // where he goes, a bit smaller the further away he is. The place comes with every picture of the game (BeamForSpeedPose); here it is only moved, and painted when
+  // a word on it changes. Out of the picture (behind, beside the camera) it waits at the edge of the screen on his side
   // -------------------------------------------------------------------------------------------------------------------------------
 
   const LESS = "rgba(244,246,248,.52)", VW = 288, VH = 194, VUP = 0 // the panel, straight. Points
   function Rival(box) {
     const part = (tag, css) => { const e = document.createElement(tag); e.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;" + css; box.appendChild(e); return e }
-    const stem = part("div", "transform-origin:0 50%;background:rgba(244,246,248,.9);box-shadow:0 1px 0 rgba(0,0,0,.55);"), dot = part("div", "border-radius:50%;background:#f4f6f8;box-shadow:0 0 0 1.5px rgba(8,10,13,.55);"), el = part("canvas", "will-change:transform,opacity;")
+    const el = part("canvas", "transform-origin:50% 100%;will-change:transform,opacity;")
     el.part = "rival"
     const c = el.getContext("2d")
-    let K = null, how = 0, ax = 0, ay = 0, far = 0, go = 0, side = 1, S = 1, z = 1, wide = 1920, x = 0, y = 0, ex = 0, ey = 0, near = 0, was = "", last = "", placed = false
+    let K = null, how = 0, ax = 0, ay = 0, far = 0, go = 0, side = 1, S = 1, z = 1, wide = 1920, x = 0, y = 0, big = 1, docked = 0, near = 0, was = "", last = "", placed = false
     // > 1 = his car is the quicker one: half of it is the start, half of it the top speed
     const against = (h, m) => (m.sprint > 0 && h.sprint > 0 ? m.sprint / h.sprint : 1) / 2 + (m.top > 0 && h.top > 0 ? h.top / m.top : 1) / 2
 
@@ -247,7 +247,6 @@
       size(scale, dpr, w) {
         S = scale; z = scale * dpr; wide = w / scale; was = last = ""
         el.width = ceil(VW * z); el.height = ceil((VH + VUP) * z); el.style.width = el.width / dpr + "px"; el.style.height = el.height / dpr + "px"
-        stem.style.width = 100 * S + "px"; stem.style.height = max(1, 1.5 * S) + "px"; dot.style.width = dot.style.height = 6 * S + "px"
       },
       again() { was = "" },
       feed(k) { K = k && typeof k === "object" && k.his ? Object.assign({}, k, { goKey: k.goKey ? String(k.goKey).toUpperCase() : "", kindKey: k.kindKey ? String(k.kindKey).toUpperCase() : "", id: String(k.id) }) : K && { ...K, gone: true } },
@@ -255,38 +254,30 @@
       draw(dt, away, imperial) {
         const on = !!K && !K.gone && how > 0 && !away
         go = clamp(go + (on ? dt / 0.20 : -dt / 0.15), 0, 1)
-        if (!go) { if (last) { last = ""; for (const e of [el, stem, dot]) e.style.visibility = "hidden" } placed = false; return 0 }
-        const mid = wide / 2, px = ax * wide, py = ay * 1080, dock = how === 2 ? -1 : how === 3 ? 1 : 0
-        let tx, ty
+        if (!go) { if (last) { last = ""; el.style.visibility = "hidden" } placed = false; return 0 }
+        const px = ax * wide, py = ay * 1080, dock = how === 2 ? -1 : how === 3 ? 1 : 0
+        let tx, ty, size = 1
         if (dock) { side = dock; tx = dock < 0 ? 48 : wide - 48 - VW; ty = 400 }
-        else {
-          if (!placed) side = px < mid ? -1 : 1
-          if (px < mid - 90) side = -1; else if (px > mid + 90) side = 1 // to the side where he is, and not there and back when he is in the middle
-          const out = max(210, min(abs(px - mid) + 44, mid - 394 - VW)) // never over the road ahead, never over the cards at the sides
-          tx = side > 0 ? mid + out : mid - out - VW; ty = clamp(py - 28 - VH, 150, 480)
+        else { // over the middle of his roof. Only the edges of the screen hold it back
+          size = clamp(1 - (far - 14) / 46 * 0.3, 0.7, 1)
+          tx = clamp(px - VW / 2, 48, wide - 48 - VW); ty = clamp(py - 16 - VH, 84 - VH * (1 - size), 1080 - 60 - VH)
         }
-        if (!on) { tx = x; ty = y } // it goes where it stands
-        const k = placed ? 1 - exp(-11 * dt) : 1, kn = placed ? 1 - exp(-30 * dt) : 1, light = dock ? 0.85 : clamp(1 - (far - 18) / 27 * 0.4, 0.6, 1)
-        x += (tx - x) * k; y += (ty - y) * k; near += (light - near) * k; if (!dock) { ex += (px - ex) * kn; ey += (py - ey) * kn }
+        if (!on) { tx = x; ty = y; size = big } // it goes where it stands
+        const k = placed ? 1 - exp(-(dock || docked ? 11 : 34) * dt) : 1, light = dock ? 0.85 : clamp(1 - (far - 18) / 27 * 0.4, 0.6, 1)
+        x += (tx - x) * k; y += (ty - y) * k; near += (light - near) * k; big += (size - big) * k
+        if (dock) docked = 1; else docked = max(0, docked - dt / 0.35) // from the edge back to him it glides
         placed = true
         paint(imperial, dock)
         const up = 1 - (1 - go) ** 3, a = up * near, whole = v => round(v * S)
-        const lx = whole(x), ly = whole(y + (1 - up) * 8), style = "translate3d(" + lx + "px," + ly + "px,0)"
-        const line = dock || !on ? 0 : a
-        const sx = clamp(ex, x + 14, x + VW - 14), sy = ey > y + VH + VUP ? y + VH + VUP / 2 - 2 : clamp(ey, y + 24, y + VH - 10), dx = ex - sx, dy = ey - sy, len = max(0, hypot(dx, dy) - 5)
-        const now_ = [style, a.toFixed(2), line.toFixed(2), ex.toFixed(1), ey.toFixed(1)].join()
+        const style = "translate3d(" + whole(x) + "px," + whole(y + (1 - up) * 8) + "px,0) scale(" + big.toFixed(3) + ")", now_ = style + a.toFixed(2)
         if (now_ === last) return up
         if (!last) el.style.visibility = "visible"
         last = now_
         el.style.transform = style; el.style.opacity = a.toFixed(2)
-        stem.style.visibility = dot.style.visibility = line > 0.02 && len > 12 ? "visible" : "hidden"
-        stem.style.opacity = (line * 0.7).toFixed(2); dot.style.opacity = line.toFixed(2)
-        stem.style.transform = "translate3d(" + (sx * S).toFixed(1) + "px," + (sy * S).toFixed(1) + "px,0) rotate(" + atan2(dy, dx).toFixed(4) + "rad) scaleX(" + (len / 100).toFixed(4) + ")"
-        dot.style.transform = "translate3d(" + ((ex - 3) * S).toFixed(1) + "px," + ((ey - 3) * S).toFixed(1) + "px,0)"
         return up
       },
-      hide() { go = 0; if (last) { last = ""; for (const e of [el, stem, dot]) e.style.visibility = "hidden" } placed = false },
-      info: () => ({ on: go > 0, up: go, how, side, x, y, w: VW, h: VH, name: K && !K.gone ? K.name : null }),
+      hide() { go = 0; if (last) { last = ""; el.style.visibility = "hidden" } placed = false },
+      info: () => ({ on: go > 0, up: go, how, side, x, y, big, w: VW, h: VH, name: K && !K.gone ? K.name : null }),
     }
   }
   const small = m => String(m).charAt(0).toUpperCase() + String(m).slice(1)

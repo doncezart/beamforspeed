@@ -63,6 +63,7 @@ The first start takes longer, because the shapes of the traffic cars are read on
 | <kbd>[</kbd> | Pick a switch of your car, such as ESC or 4WD |
 | <kbd>]</kbd> | Change that switch |
 | <kbd>K</kbd> | Beam for Speed window |
+| <kbd>Shift</kbd> <kbd>K</kbd> | Road view: roads, car sizes and why the traffic brakes |
 
 You can change them in the game's controls menu.
 

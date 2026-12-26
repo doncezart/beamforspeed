@@ -1,4 +1,4 @@
--- The panel beside a racer's car: what his car can do against the player's own, which race it shall be, and the key that asks him.
+-- The panel above a racer's car: what his car can do against the player's own, which race it shall be, and the key that asks him.
 -- It is drawn by the display (BeamForSpeedHud/hud.js). From here comes when it is there (M.interest), what stands on it (M.fields, with the messages) and
 -- where his car is in the picture (M.place, right before every picture, together with the place of the player's car: cockpit.lua).
 -- No drawing here. The sums and the rules can be tested outside BeamNG: dev_tests/carcard_test.lua

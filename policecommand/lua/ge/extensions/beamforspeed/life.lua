@@ -89,6 +89,27 @@ local function takePatrol(x, y, reach, first)
   return px and {id = id, car = out.car, length = out.length, width = out.width, x = px, y = py, z = pz, dx = dx, dy = dy, speed = speed or 0} or nil
 end
 
+-- During a chase the patrols of the traffic look out for him as well. The one that finds him goes after him
+local function passers()
+  local p = police()
+  if not W.chase.on or not p or not p.others then return end
+  local key = p.others(W.cops)
+  if not key then return end
+  local _, desk, team = p.getChase()
+  for _, c in ipairs(W.cars) do
+    if c.key == key and desk and desk.adopt and team and not team.caught then
+      local entry = takePatrol(c.x, c.y, 10, c)
+      local u = entry and desk:adopt(nil, entry)
+      if u then
+        u.joining = 0.01
+        team:say(u.name .. ' is joining the chase', 'joining', u)
+      elseif entry then safely('Giving a patrol car back', lib.traffic.giveBack, entry.id, 'patrol', entry) end
+      log('I', logTag, string.format('A patrol that came by has found him, %.0f m away%s', math.sqrt((c.x - W.me.x) ^ 2 + (c.y - W.me.y) ^ 2), u and ', and joins the chase' or ''))
+      return
+    end
+  end
+end
+
 local world = {
   patrol = function(x, y, reach) return on and phase == 'run' and takePatrol(x, y, reach) or nil end,
   keep = function(u, wreck) return on and phase == 'run' and L.after ~= nil and lib.aftermath.add(L.after, u.id, u.car, wreck) or false end,
@@ -320,6 +341,8 @@ function M.closePage() -- the action key: true when there was a page to close
   if pageClock >= pageUntil then return false end
   pageUntil = 0
   guihooks.trigger('BeamForSpeedResult', {on = false})
+  local p = police()
+  if W.chase.caught and p and p.freed then p.freed() end -- he has read it and wants to go on: nobody stands around him until the arrest is over by itself
   return true
 end
 
@@ -574,9 +597,10 @@ M.isLoading = function() return on and phase ~= 'run' end
 -- Every frame
 ---------------------------------------------------------------------------------------------------
 
--- can the people in this car see the player?
+-- can the people in this car see the player? They look ahead: behind their back they notice only who is right there
 function M.sees(cop)
   local me = W.me
+  if not cop.trap and not lib.law.faces(cop, me.x, me.y) then return false end
   lib.sight = lib.sight or require('/lua/ge/extensions/policecommand/lib/sight') -- not from below a bridge either
   return lib.sight.game():sees(cop.x, cop.y, cop.z, me.x, me.y, me.z)
 end
@@ -675,6 +699,7 @@ local function readChase()
   c.coming = state ~= 'idle' and state ~= 'run'
   c.heat = chase and chase.heat and chase.heat.level or 0
   c.unseen, c.caught = chase and chase.unseen or 0, team and team.caught or false
+  if chase then chase.dropAt = L.law and lib.law.dropsAfter and lib.law.dropsAfter(L.law, c.heat, c.unseen) or nil end -- for the escape bar
   if c.on and not L.stats and not L.closed and lib.stats then
     L.stats, L.extra = lib.stats.new({mph = L.mph}), 0
     L.read = 0
@@ -889,12 +914,18 @@ local function findTrap(dt)
   if not t or not tr or not tr.spot or not tr.park or not tr.road then return end
   if not lib.trap.wants(t, dt, me.id and me.speed > 8 and not W.chase.on and not W.chase.coming and not W.busy) then return end
   if t.hide and (L.hid or not lib.hiding or not police().lendUnmarked) then t.hide = false end
-  local x, y, z, dx, dy = tr.spot({min = lib.trap.MIN, max = lib.trap.MAX, where = 'shoulder', straight = true, out = true})
-  if not x or (x - me.x) * me.dx + (y - me.y) * me.dy < 0.3 * lib.trap.MIN then return end -- somewhere ahead of him
-  for i = 0, 3 do -- the last 180 m before it are fast and straight as well
-    local r = tr.road(x - dx * i * 60, y - dy * i * 60, z, dx, dy)
-    if not r or not r.on or (r.limit or 0) < lib.trap.FAST then return end
+  local x, y, z, dx, dy
+  for _ = 1, 6 do -- several places at a time: with one there was none at all in 13 minutes on a map with few straight roads
+    x, y, z, dx, dy = tr.spot({min = lib.trap.MIN, max = lib.trap.MAX, where = 'shoulder', out = true})
+    if x and (x - me.x) * me.dx + (y - me.y) * me.dy < 0.2 * lib.trap.MIN then x = nil end -- somewhere ahead of him
+    for i = 0, x and 2 or -1 do -- the road before it is fast and straight as well
+      local back = i * lib.trap.CLEAR / 2
+      local r = tr.road(x - dx * back, y - dy * back, z, dx, dy)
+      if not r or not r.on or (r.limit or 0) < lib.trap.FAST then x = nil break end
+    end
+    if x then break end
   end
+  if not x then return end
   local side = tr.road(x + dy * 3, y - dx * 3, z, dx, dy) -- which side of the road is this? The nose points to the road
   local s = side and side.on and side.dist and side.dist <= 0 and 1 or -1
   if t.hide then -- an unmarked one, where nobody looks
@@ -956,7 +987,8 @@ local function speedGun(dt)
   local news = lib.trap.update(t, dt, me, fast, near and (fast or t.phase == 'laser') and M.sees(t))
   if not news then return end
   log('I', logTag, string.format('The speed gun: %s, %.0f km/h, %.0f m', news, me.speed * 3.6, t.dist))
-  if news == 'clear' then service.say('Slow enough. The speed gun lets you go', 'good')
+  if L.radar and (news == 'clear' or news == 'lost') then lib.detector.clear(L.radar, news == 'clear' and 'Slow enough. You can go' or 'Out of its sight') end
+  if news == 'clear' then -- it stands in the panel
   elseif news == 'caught' then lib.law.lasered(L.law, t.key, me.speed, limit)
   elseif news == 'gone' then
     tr.vanish(t.key)
@@ -977,6 +1009,9 @@ local function radar(dt)
     speedGun(0.2)
     local t = L.trap
     if t and t.phase == 'laser' then lib.detector.see(d, 'laser', t.dist, lib.trap.LOSE, t.left, t.hidden and 'Unmarked car. Slow down' or 'Speed gun. Slow down')
+    elseif t and lib.trap.known(t) and M.sees(t) then
+      local fast = t.phase == 'waiting' and lib.law.tooFast(W.me.speed, W.road and W.road.on and W.road.limit or nil) > 0
+      lib.detector.see(d, 'gun', t.dist, lib.trap.LOSE, nil, fast and 'Speed gun ahead. Slow down' or 'Speed gun', not fast)
     else
       local cop, dist, what = lib.law.hunter(L.law, W, lib.detector.REACH)
       if cop and M.sees(cop) then lib.detector.see(d, 'patrol', dist, nil, nil, what) else lib.detector.see(d) end
@@ -1061,6 +1096,7 @@ function M.update(dtReal, dtSim, S, car, extra)
   W.time = W.time + dtSim
   readChase()
   readOthers(S.cops or EMPTY, t and t.cars and safely('The list of cars', t.cars))
+  safely('Patrols that pass by', passers)
   safely('A place for a speed gun', findTrap, dtSim)
   safely('The hidden car', hiddenHome, dtSim)
   W.road = t and t.road and safely('The road', t.road, W.me.x, W.me.y, W.me.z, W.me.dx, W.me.dy) or nil
@@ -1155,6 +1191,10 @@ function M.over(how, money)
   if L.law and how ~= 'over' then
     if how == 'fined' then safely('The law', lib.law.paid, L.law) else safely('The law', lib.law.reset, L.law) end
     if lib.law.rest then lib.law.rest(L.law, CALM) end
+    if how == 'busted' then
+      lib.law.letGo(L.law)
+      if L.look and L.look.on then lib.lookout.stop(L.look, G) end
+    end
   end
   if how == 'busted' and lib.races and lib.races.onBusted then safely('The races', lib.races.onBusted) end
   if (how == 'busted' or how == 'fined') and lib.events and lib.events.onBusted then safely('The events', lib.events.onBusted) end
@@ -1224,6 +1264,7 @@ function M.places(far) -- races, events and patrol cars for the circle. far: m a
       pool[n], marks[n] = m, m
       m.x, m.y, m.z, m.id, m.vx, m.vy = c.x, c.y, c.z, c.key, (c.dx or 0) * (c.speed or 0), (c.dy or 0) * (c.speed or 0)
       m.range = L.law and not W.chase.on and lib.law.range(L.law, c) or 0 -- 0: at the moment it does not care
+      m.h, m.fan, m.near = math.atan2(c.dx or 0, c.dy or 1), c.trap and math.pi or lib.law.fan(c), lib.law.NEAR
       m.sees = m.range > 0 and (c.x - W.me.x) ^ 2 + (c.y - W.me.y) ^ 2 < 200 * 200 and M.sees(c) or false
       m.always = nil
     end

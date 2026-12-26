@@ -44,7 +44,7 @@ do -- when, and how often
   check(math.abs(time - T.FIRST[1]) < 1, 'the first after ' .. math.floor(time) .. ' s')
   for _ = 1, 200 do if T.wants(t, 0.05, true) then tries = tries + 1 end end check(tries <= 7, 'looks for a place ' .. tries .. ' times in 10 s')
   T.stand(t, 'a', 0, 0, 0) check(T.decides(t, 'a') and not T.decides(t, 'b') and not T.wants(t, 999, true), 'one at a time, and he decides himself')
-  T.away(t) time = 0 while not T.wants(t, 0.05, true) do time = time + 0.05 end check(time >= 239, 'the next after ' .. math.floor(time) .. ' s')
+  T.away(t) time = 0 while not T.wants(t, 0.05, true) do time = time + 0.05 end check(time >= T.EVERY[1] - 1, 'the next after ' .. math.floor(time) .. ' s')
 end
 do local t, e = new(), nil for i = 1, 2000 do e = T.update(t, dt, {x = 0, y = -600, z = 0, speed = 0}, false, false) if e then check(e == 'gone' and i * dt >= T.STAY, 'nobody comes: he leaves after ' .. i * dt .. ' s') break end end end
 do

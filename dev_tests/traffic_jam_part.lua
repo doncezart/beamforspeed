@@ -36,7 +36,7 @@ function Car:queueLuaCommand(text)
   local env = {FILTER_DIRECT = 1, math = math, ipairs = ipairs, pairs = pairs, type = type, table = table, vec3 = vec3, tostring = tostring, tonumber = tonumber,
     input = {event = function(n, v) assert(n and v) c.pedal[n] = v end},
     electrics = {values = {wheelspeed = c.v, smoothShiftLogicAV = c.v / 0.3}, horn = nop, set_warn_signal = function(v) c.hazard = v and true or false end, setLightsState = nop, set_lightbar_signal = nop},
-    ai = {mode = c.slot and "slotTraffic" or "disabled", setMode = function(m) assert(m == 'disabled') if c.slot then c.pedal.steering, c.pedal.throttle, c.pedal.brake, c.pedal.parkingbrake = 0, 0, 0, 0 end c.slot = nil end,
+    ai = {setAggression = function(v) assert(v > 0 and v <= 1) end, mode = c.slot and "slotTraffic" or "disabled", setMode = function(m) assert(m == 'disabled') if c.slot then c.pedal.steering, c.pedal.throttle, c.pedal.brake, c.pedal.parkingbrake = 0, 0, 0, 0 end c.slot = nil end,
       setSlotTrafficTarget = function(x, y, z, v) assert(x == x and v >= 0) c.slot = {x, y, v, NOW} end},
     controller = {getController = function() end, mainController = {setGearboxMode = function(m) c.mode = m end, shiftToGearIndex = nop}},
     beamstate = {breakBreakGroup = nop, deflateTire = nop}, wheels = {wheelIDs = {}, wheels = {}}, v = {data = {nodes = {}}}, obj = {applyForceVectorTime = nop}}
@@ -338,21 +338,35 @@ if PART == 'all' or PART == 'drive' then
   setPlayer(n0.out[1], n0.out[1].len / 2)
   local t0, worst, moving, all, realMoving, realAll = NOW, 0, 0, 0, 0, 0
   local tick2 = 0
+  local met, metAt, gapMost = 0, NOW, 0 -- how often a racer comes near him, and the longest time without one. NOWATCH=1: by chance alone
+  if os.getenv('HOUSES') then -- two thirds of all places further than 150 m are hidden behind one
+    castRayStatic = function(a, d, l) local x, y = a.x + d.x * l, a.y + d.y * l if l > 150 and (floor(x / 40) * 7 + floor(y / 40) * 13) % 3 ~= 0 then return l * 0.5 end return l end
+  end
+  if os.getenv('NOWATCH') then traffic.watchRacers = nop end
   while NOW - t0 < MINUTES * 60 do
     local phase2 = (NOW - t0) % 100
-    drivePlayer(phase2 > 60 and 0 or 22)
+    drivePlayer(phase2 > 60 and not os.getenv('SPEED') and 0 or tonumber(os.getenv('SPEED') or 22))
     tick2 = tick2 + 1
     if tick2 % 15 == 0 then
       measure() inside() worst = max(worst, pile())
+      for _, c in ipairs(traffic.cars()) do if c.kind == 'racer' and (c.x - player.x) ^ 2 + (c.y - player.y) ^ 2 < 140 * 140 then if NOW - metAt > 15 then met = met + 1 end metAt = NOW end end
+      gapMost = max(gapMost, NOW - metAt)
+      waits, looksAt = (waits or 0) + NOW - metAt, (looksAt or 0) + 1
+      if DEBUG and tick2 % 300 == 0 then
+        local w, near, l = traffic.racing or {}, 1e9, ''
+        for _, d in ipairs(mind.drivers) do if d.role == 'racer' then l = l .. string.format(' #%s %.0fm %s%s%s', tostring(d.key), sqrt((d.x - player.x) ^ 2 + (d.y - player.y) ^ 2), d.mode, d.goal and ' goal' or '', d.seek and ' seek' or '') .. string.format(' v%.0f %s', d.v, d.v < 1 and tostring(d.why) or '') end end
+        print(string.format('   %4.0f s player %.0f,%.0f, next in %.0f s, sent %s |%s', NOW - t0, player.x, player.y, (w.next or 0) - mind.time, tostring(w.sent), l))
+      end
       for _, c in ipairs(traffic.cars()) do all = all + 1 if c.speed > 1 then moving = moving + 1 end if c.real then realAll = realAll + 1 if c.speed > 1 then realMoving = realMoving + 1 end end end
     end
   end
   local n, nj, sec, long, reals, wreck = sums()
+  print(string.format('  RACERS seed %d: met %d times in %d min, longest without one %.0f s, the last one %.1f s ago', SEED, met, MINUTES, gapMost, waits / looksAt))
   print(string.format('  RESULT seed %d: %d stood > 20 s (%d at junctions, %d real), %.0f s together, longest %.0f s, biggest jam %d, wrecks %d | %d touches (+%d player) | reverse %.1f s, %.1f m, longest %.1f m, up to %.1f m/s | %.0f %% moving, real %.0f %% | %d around, %.2f ms, player jumped %d x | in one place %d (same way %d, facing %d, across %d; %d at junctions)',
     SEED, n, nj, reals, sec, long, worst, wreck, crashes, crashesMe or 0, revs.s, revs.m, revs.far or 0, revs.most, moving / all * 100, realMoving / max(1, realAll) * 100, #mind.drivers, spent / frames * 1000, P.jumps or 0, clashes.all, clashes.same, clashes.facing, clashes.across, clashes.junction))
   if NOS then for k, v in pairs(NOS) do print('   first behind it ' .. v .. ' x ' .. k) end end
   if ROOTS then for k, v in pairs(ROOTS) do print('   root ' .. v .. ' x ' .. k) end end
-  for i = 1, #LOG do if i <= 14 or DEBUG and LOG[i]:find('Stuck:') then print('   log ' .. LOG[i]:sub(1, 230)) end end
+  for i = 1, #LOG do if i <= 14 or DEBUG and (LOG[i]:find('Stuck:') or LOG[i]:find('racer #')) then print('   log ' .. LOG[i]:sub(1, 230)) end end
   noTrouble()
   traffic.stop()
 end
@@ -441,4 +455,42 @@ if PART == 'corner' then
     noTrouble()
     traffic.stop()
   end
+end
+
+-- The end of a chase beside a junction (26 Dec: a patrol stood at the exit with an empty lane in front of it, everybody behind it for a minute). The places are from the recording
+if PART == 'arrest' then
+  DEBUG = tonumber(os.getenv('DEBUG') or '') or os.getenv('DEBUG')
+  local n0 = junctionNear(-607, -180, 26, 14)
+  begins({at = {-607, -180}, cars = 16})
+  setPlayer(n0.out[1], 5)
+  player.x, player.y, player.z, player.fx, player.fy, player.v = -616.4, -176.2, 26.9, -0.518, -0.855, 0
+  S.me.z = 26.9
+  local function secs(t) for _ = 1, t / STEP do tick(0, {player.fx, player.fy}) if floor(NOW * 2) ~= floor((NOW - STEP) * 2) then measure() end end end
+  secs(5)
+  local mine = {}
+  for i, c in ipairs({{-612.7, -183.9, -145, 'patrol'}, {-607.1, -178.1, -128, 'civil'}, {-600.8, -172.1, 111, 'patrol'}, {-596, -171.9, -99, 'patrol'}, {-614.8, -192.1, 51, 'civil'}, {-603.2, -159.9, -168, 'patrol'}}) do
+    local a = math.rad(c[3])
+    for _, o in pairs(cars) do if o ~= player and o.active == 1 and not o.scene and (o.x - c[1]) ^ 2 + (o.y - c[2]) ^ 2 < 49 then o.x, o.y, o.z = o.x + 3000, o.y, -50 end end
+    local v = newCar(c[1], c[2], math.sin(a), math.cos(a), 'police')
+    v.scene = true
+    v.z, v.v, v.w, v.gear, v.gas, v.turn, v.spin, v.shift, v.lookZ = 26.6, 0, 0, 1, 0, 0, 0, 0.3, 0
+    map.objects[v.id] = map.objects[v.id] or {pos = vec3(v.x, v.y, v.z), vel = vec3(), dirVec = vec3(v.fx, v.fy, 0), dirVecUp = vec3(0, 0, 1), damage = 0}
+    if i == 1 and os.getenv('DEAD') then v.broken = true end -- its engine does not start any more
+    mine[i] = {car = v, key = traffic.giveBack(v.id, c[4], {car = 'police', length = 4.9, width = 1.95}), x = v.x, y = v.y}
+  end
+  for k = 1, tonumber(os.getenv('FOR') or 18) do
+    secs(5)
+    if os.getenv('WHY') then local d = crowd.all[mine[2].key] if d then print(string.format('   why %.0f s: no %s, stuck %s, stood %s, line %s, hold %s, gap to it %.1f, e %.0f/%.0f lat %.1f, half %.1f, me %s', k * 5, tostring(d.no), d.stuck and string.format('%.0f', mind.time - d.stuck) or '-', d.stood and string.format('%.0f', mind.time - d.stood) or '-', tostring(d.stop), tostring(d.hold ~= nil), sqrt((mine[1].car.x - mine[2].car.x) ^ 2 + (mine[1].car.y - mine[2].car.y) ^ 2) - 4.9, d.s, d.e.len, d.lat, R.half(d.e, d.s), tostring(d.goes and d.goes - mind.time))) end end
+    for i, m in ipairs(mine) do
+      local d = crowd.all[m.key]
+      if k <= 3 or k % 3 == 0 then print(string.format('  %3.0f s  #%s car %d: went %.0f m, now %.1f %.1f, %.0f km/h %s, because of %s', k * 5, tostring(m.key), i, sqrt((m.car.x - m.x) ^ 2 + (m.car.y - m.y) ^ 2), m.car.x, m.car.y, m.car.v * 3.6,
+        d and tostring(d.mode) .. ' ' .. tostring(d.why) .. (d.no and '/' .. tostring(d.no) or '') or 'gone', d and d.whom and tostring(d.whom.key or d.whom.kind) or '-')) end
+    end
+  end
+  local left = 0
+  for _, m in ipairs(mine) do if (m.car.x - m.x) ^ 2 + (m.car.y - m.y) ^ 2 > 400 then left = left + 1 end end
+  local all = os.getenv('DEAD') and #mine - 1 or #mine -- one that is really broken down only rolls to the side
+  check(left >= all, left .. ' of ' .. #mine .. ' cars left the junction in time')
+  noTrouble()
+  traffic.stop()
 end

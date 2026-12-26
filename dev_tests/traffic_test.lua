@@ -92,6 +92,15 @@ do
   local hit, passed = false, false
   run(m2, {things = {car('other', 2, 250, 0, 1, 0)}}, 40, function() if abs(c.y - 250) < 4.7 and abs(c.x - 2) < 1.9 then hit = true end passed = passed or c.y > 262 end)
   check(not hit and passed, 'it stops behind a car that stands there and then goes round it')
+  do -- a car that broke down at the edge and the wider tow truck in front of it: it plans for both, and nobody stays stuck beside them
+    local m, stuck, done, touch = world(net), 0, 0, false
+    local list = {} for i = 1, 3 do list[i] = put(m, net, 130 - i * 25, 1, 14) end
+    run(m, {things = {car('other', 2.9, 250, 0, 1, 0), {kind = 'other', x = 2.5, y = 261, z = 0, dx = 0, dy = 1, speed = 0, long = 6.6, wide = 2.5}}}, 60, function()
+      for _, c in ipairs(list) do if abs(c.y - 261) < 5.4 and abs(c.x - 2.5) < 2.1 then touch = true end end
+    end)
+    for _, c in ipairs(list) do if c.y > 270 or c.y < 0 or c.prev then done = done + 1 end end
+    check(done == 3 and not touch, 'a broken-down car and a wider tow truck: all three get past (' .. done .. ')' .. (touch and ', but one touches the truck' or ''))
+  end
   local m3 = world(net)
   local d = put(m3, net, 100, 1, 18)
   run(m3, {things = {car('cop', 0, 260, 1, 0, 0), car('cop', 4, 260, 1, 0, 0), car('cop', -4, 260, 1, 0, 0)}}, 30)

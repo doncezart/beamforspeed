@@ -29,7 +29,7 @@ M.RULES = {
   known     = {text = 'Known car', fine = {120, 240, 400}, weight = {1, 1.5, 2}, pause = 0}, -- no offence of its own: they know this car, see recognise()
 }
 M.FINE_MOST = 1000                 -- one stop never costs more: a good escape pays $1,300
-M.RANGE = 100                      -- m: how far a patrol notices things, all around it: the circle on the map shows exactly this
+M.RANGE = 100                      -- m: how far a patrol notices things in front of it, see faces(): the fan on the map shows exactly this
 M.LEVEL = 12                       -- m up or down: more than that is another road. For less than that W.sees() knows about bridges
 M.KNOWN, M.KNOWN_RANGE = 2, 6     -- from this heat of the car on (see lib/carbook.lua) patrols recognise it, and m that they look further for every level
 M.WARN, M.WARN_FOR = 120, 6        -- m outside of that circle, or so many s at the player's speed: from there on the display warns somebody who is breaking the law
@@ -77,8 +77,20 @@ end
 -- Who sees it
 ---------------------------------------------------------------------------------------------------
 
+-- Which way they look. Somebody who came up from behind, or drove by on the next road behind their back, was wanted without anybody having seen him
+M.NEAR = 22                        -- m: this close they notice him on every side
+M.FAN, M.FAN_STILL = 1.2, 1.75     -- rad to each side of the bonnet: on the move, and parked, where they have time to look round
+function M.fan(c) return (c.speed or 0) < 2 and M.FAN_STILL or M.FAN end
+function M.faces(c, x, y)
+  local rx, ry = x - c.x, y - c.y
+  local d = sqrt(rx * rx + ry * ry)
+  if d <= M.NEAR or not c.dx then return true end
+  return (rx * c.dx + ry * c.dy) / d >= math.cos(M.fan(c))
+end
+
 -- How far this police car notices something this bad now, in m. 0: it does not care
 local function range(l, c, weight)
+  if l.peace then return 0 end
   if c.out or c.trap and weight <= 3 or weight < 3 and (l.time < l.grace or l.time < (l.calm or 0)) then return 0 end
   if (l.rest[c.id] or -1) > l.time or c.busy or (c.patrol and c.siren) then return weight >= 3 and M.RANGE * 0.5 or 0 end
   return M.RANGE + (l.known or 0) * M.KNOWN_RANGE
@@ -105,7 +117,7 @@ function M.hunter(l, W, reach)
     local c = cops[i]
     if c.patrol and not c.secret and abs((me.z or 0) - (c.z or 0)) < M.LEVEL then
       local d = sqrt((me.x - c.x) ^ 2 + (me.y - c.y) ^ 2)
-      if d < bestD and (c.trap or range(l, c, rule.weight[1]) > 0) then best, bestD = c, d end
+      if d < bestD and (c.trap or range(l, c, rule.weight[1]) > 0 and M.faces(c, me.x, me.y)) then best, bestD = c, d end
     end
   end
   if best then return best, bestD, l.sought and not l.doing and 'They are looking for you' or rule.text end
@@ -119,7 +131,7 @@ local function watcher(l, W, weight)
     local c = cops[i]
     local x, y = me.x - c.x, me.y - c.y
     local d = sqrt(x * x + y * y)
-    if d < bestD and d <= M.RANGE + (l.known or 0) * M.KNOWN_RANGE and abs((me.z or 0) - (c.z or 0)) < M.LEVEL and d <= range(l, c, weight) and (not W.sees or W.sees(c)) then best, bestD = c, d end
+    if d < bestD and d <= M.RANGE + (l.known or 0) * M.KNOWN_RANGE and abs((me.z or 0) - (c.z or 0)) < M.LEVEL and d <= range(l, c, weight) and (c.trap or M.faces(c, me.x, me.y)) and (not W.sees or W.sees(c)) then best, bestD = c, d end
   end
   return best, bestD
 end
@@ -135,7 +147,10 @@ function M.risk(l, W)
   for i = 1, #cops do
     local c = cops[i]
     local r = c.patrol and abs((me.z or 0) - (c.z or 0)) < M.LEVEL and range(l, c, rule.weight[1]) or 0
-    if r > 0 then near = max(near, 1 - (sqrt((me.x - c.x) ^ 2 + (me.y - c.y) ^ 2) - r) / reach) end
+    if r > 0 then
+      local part = 1 - (sqrt((me.x - c.x) ^ 2 + (me.y - c.y) ^ 2) - r) / reach
+      near = max(near, (c.trap or M.faces(c, me.x, me.y)) and part or min(part, 1) * 0.6) -- he has his back to him: only a word of warning
+    end
   end
   if near <= 0 then return end
   l.riskOut = l.riskOut or {}
@@ -173,6 +188,26 @@ end
 -- see them like every patrol. That they recognise the car they have just dealt with takes the whole time
 function M.rest(l, seconds) l.calm, l.calmKnown = l.time + min(seconds, M.CALM), l.time + seconds end
 
+-- After "busted": he gets away in peace. Nobody comes after him, whatever it is, until he has been on his way for that long: the clock only runs
+-- while he drives and no chase is on any more. The arrest itself takes 10 s and more, and a clock from its beginning was over before he could drive
+M.PEACE, M.AWAY = 10, 3 -- s, m/s: this fast he is on his way
+M.RAMS, M.SHOVES = 8, 3 -- m/s: one hit like this on a police car, or two like that, and the peace is over. Nobody lets himself be rammed
+function M.letGo(l, seconds) l.peace, l.rams = seconds or M.PEACE, 0 end
+function M.peaceful(l) return l.peace ~= nil end
+
+local function peace(l, W, dt) -- true while it lasts: what happens now is never held against him
+  if not l.peace then return false end
+  if W.chase and W.chase.on and not W.chase.caught then l.peace = nil return false end -- he has brought them upon himself again: a robbery
+  if not (W.chase and (W.chase.on or W.chase.coming)) and (W.me.speed or 0) > M.AWAY then l.peace = l.peace - dt end
+  l.know, l.gun, l.angry, l.tip, l.order_, l.decideAt, l.running, l.through, l.verdict = 0, nil, nil, nil, nil, nil, nil, nil, nil
+  none(l.fresh) none(l.crimes)
+  if l.hit then l.hit.on, l.hit.caller = false, nil end
+  if l.peace > 0 then return true end
+  M.paid(l) -- the holds as well: what he does from now on counts from now on
+  l.peace, l.grace = nil, -1000
+  return false
+end
+
 -- 1 and 2: they want you to pull over. From 3 on they use their cars
 function M.heatOf(weight) return weight < 3 and 1 or weight < 6 and 2 or weight < 9 and 3 or 4 end
 
@@ -203,7 +238,7 @@ end
 function M.reset(l)
   M.paid(l)
   l.know = 0
-  l.grace, l.running, l.through, l.hit = -1000, nil, nil, nil
+  l.grace, l.running, l.through, l.hit, l.peace = -1000, nil, nil, nil, nil
   none(l.fresh) none(l.crimes)
 end
 
@@ -414,6 +449,17 @@ function M.chance(speed) -- that somebody who was hit so hard calls the police
   return t[#t][2]
 end
 
+local function keepTrack(l, W, dt) -- how everybody moved a moment ago: what a hit was like is worked out from that
+  l.turnIn = l.turnIn - dt
+  if l.turnIn > 0 then return end
+  l.turnIn = 0.1
+  local me = W.me
+  local speed = me.speed or 0
+  store(l, 'me', me.x, me.y, me.vx or (me.dx or 0) * speed, me.vy or (me.dy or 0) * speed)
+  if W.cars then storeAll(l, W, W.cars) end
+  if W.cops then storeAll(l, W, W.cops) end
+end
+
 local function touch(l, W, id)
   local e, mine = l.last[id], l.last.me
   local car = find(W.cars, id)
@@ -430,6 +476,13 @@ local function touch(l, W, id)
   if speed < M.TOUCH then return end
   -- whose fault: the one who drove into the other. On the wrong side it is always the player
   if my < 1.5 or not (my >= their * 0.9 or (W.road and W.road.against)) then return end
+  if l.peace then -- they have just let him go, but nobody lets himself be rammed
+    if not cop or cop.out or speed < M.SHOVES or W.chase and W.chase.on then return end
+    l.rams = (l.rams or 0) + 1
+    if speed < M.RAMS and l.rams < 2 then return end
+    M.paid(l)
+    l.peace, l.grace = nil, -1000
+  end
   local level = speed < 8 and 1 or speed < 16 and 2 or 3
   if l.time - e.hitAt < 5 and level <= e.level then return end
   e.hitAt, e.level = l.time, level
@@ -539,6 +592,14 @@ local function onlyHits(l) for i = 1, #l.book do if l.book[i].kind ~= 'hitcar' t
 -- What the police make of it
 ---------------------------------------------------------------------------------------------------
 
+-- s out of sight after which they give up what is not worth a longer search, nil: it is. The escape bar counts to it as well
+M.FAIR = 25 -- s a chase lasts at least: the first ones have to turn round before they can follow at all
+function M.dropsAfter(l, heat, unseen)
+  heat = heat or 1
+  if heat > 2 or l.dropped or bookWeight(l) >= 6 then return end
+  return max(heat <= 1 and 10 or 20, l.wasOn and l.raisedAt and M.FAIR - (l.time - l.raisedAt - (unseen or 0)) or 0)
+end
+
 local function decide(l, W)
   local chase, me = W.chase, W.me
   local on = chase and chase.on
@@ -546,7 +607,7 @@ local function decide(l, W)
   if on and not l.wasOn then l.raisedAt = l.time end
   l.wasOn = on
   if not on and not l.stale and not (l.hit and l.hit.on) and #l.book > 0 and l.time - (l.seenAt or 0) > 25 then l.stale = true end -- nobody came after him
-  if on and (chase.heat or 1) <= 2 and not l.dropped and (chase.unseen or 0) > ((chase.heat or 1) <= 1 and 10 or 20) and bookWeight(l) < 6 then
+  if on and (chase.unseen or 0) > (M.dropsAfter(l, chase.heat, chase.unseen) or 1e9) then
     l.dropped, l.order_ = true, {act = 'drop', why = 'Not worth a longer search', x = me.x, y = me.y, z = me.z}
     return
   end
@@ -665,6 +726,12 @@ function M.update(l, W, dt)
   local list, me = none(l.list), W.me
   if not me or not (dt > 0) then return list end -- paused
   l.time = l.time + dt
+  if l.peace and W.touching then for i = 1, #W.touching do touch(l, W, W.touching[i]) end end
+  if peace(l, W, dt) then
+    keepTrack(l, W, dt)
+    l.doing, l.x, l.y, l.speed, l.id = nil, me.x, me.y, me.speed or 0, me.id
+    return list
+  end
   local speed = me.speed or 0
   if l.x then
     local far = sqrt((me.x - l.x) ^ 2 + (me.y - l.y) ^ 2)
@@ -723,13 +790,7 @@ function M.update(l, W, dt)
   -- crashes
   local touching = W.touching
   if touching then for i = 1, #touching do touch(l, W, touching[i]) end end
-  l.turnIn = l.turnIn - dt
-  if l.turnIn <= 0 then
-    l.turnIn = 0.1
-    store(l, 'me', me.x, me.y, me.vx or (me.dx or 0) * speed, me.vy or (me.dy or 0) * speed)
-    if W.cars then storeAll(l, W, W.cars) end
-    if W.cops then storeAll(l, W, W.cops) end
-  end
+  keepTrack(l, W, dt)
   afterHit(l, W, dt)
   if #l.crimes > 0 then crimes(l, W) end
   runCall(l, W, dt)

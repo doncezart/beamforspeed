@@ -18,6 +18,7 @@ local MEASURE = 1           -- s between two looks at the damage
 local FLAME = 0.015         -- s between two puffs of flame: so short that they make one steady flame
 local OIL, WATER = 145, 118 -- degrees C, a little below what hurts the engine
 local SOUNDS = 'art/sound/beamforspeed/' -- made by sounds/make_sounds.py
+local STRIKE = 2            -- s: longer than any of the short sounds
 local FAST = 83             -- m/s: the nitrous sounds highest from here on
 
 local on, heard, minutes = false, 0, 28
@@ -35,6 +36,7 @@ local smokeFor, smokeIn, smokeKind, tail = 0, 0, 0, nil -- s of smoke left, s un
 local pipes, sent                        -- the exhaust ends the car was built with: {node = position}, and what the game side knows of them
 local puffing = false                    -- true: the game side could not draw the flames, the car lets particles go instead
 local gadgets
+local struck = {}                         -- the short sounds that are heard right now: s until they are over, see strike()
 local quietFor = 0                       -- s after a reset in which the loops are kept silent
 local waits                              -- s until we no longer expect the reset we asked for
 local flaps = {}                         -- names under which the car says that a door, the hood or the trunk is open
@@ -115,7 +117,7 @@ local function voice(name, loop) -- a sound that sits on the car, at the exhaust
       pcall(eachExhaust, function(n) node = n.finish end)
       local snd = obj:createSFXSource(file, loop and 'AudioDefaultLoop3D' or 'AudioDefault3D', 'beamforspeed_' .. name .. '_' .. obj:getId(), node)
       if snd then
-        obj:setVolumePitchCT(snd, loop and 0 or 1, 1, 1, 0)
+        obj:setVolumePitchCT(snd, 0, 1, 1, 0)
         obj:stopSFX(snd)
         voices[name] = snd
       end
@@ -139,7 +141,7 @@ local function silence()
 end
 local function mute() -- the short ones as well: the game plays every sound of a car once more when it resets the car
   silence()
-  for name in pairs(voices) do hush(name) end
+  for name in pairs(voices) do struck[name] = nil hush(name) end
 end
 
 local function strike(name, volume)
@@ -148,6 +150,15 @@ local function strike(name, volume)
   obj:setVolumePitchCT(snd, volume or 0.4, 1, 1, 0) -- the driver hears it from beamforspeed/main.lua, this is what the car itself adds to it
   obj:cutSFX(snd)
   obj:playSFX(snd)
+  struck[name] = STRIKE
+end
+
+-- A short sound that is over is turned down to nothing. When the car is reset the game plays them all once more, before our onReset is asked
+local function settle(dt)
+  for name, left in pairs(struck) do
+    struck[name] = left > dt and left - dt or nil
+    if left <= dt then hush(name) end
+  end
 end
 
 local function burn(yes)
@@ -414,6 +425,7 @@ local function updateGFX(dt)
     if waits <= 0 then waits = nil mend.forget() end
   end
   drink()
+  if next(struck) then safely('The quiet', settle, dt) end
   if quietFor > 0 then
     quietFor = quietFor - dt
     if not burns then safely('The quiet', mute) end
@@ -469,7 +481,10 @@ end
 M.updateGFX = updateGFX
 -- the game fills the tank and repairs the engine when it resets a car. The engine is right then, the tank stays as it was
 M.onReset = function()
-  if not on then return end
+  if not on then
+    if next(voices) then safely('The quiet', mute) end
+    return
+  end
   keep = tanks[1] and min(1, (fullness())) or 1
   bottle.wasReset()
   nitro, comes = 0, 0

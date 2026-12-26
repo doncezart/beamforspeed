@@ -40,17 +40,18 @@ run(2500, () => hud.feed(msg({ money: 1250 }))); check(words("purse").includes("
 Z.unit("points"); const p = BeamForSpeedResult.sort(BeamForSpeedResult.inPoints({ how: "race", money: 412, rows: [{ name: "Prize", value: "$412" }, { name: "Damage", value: "$1,300", note: "record $5" }], groups: [] })); Z.unit("$")
 check(!JSON.stringify(p).includes("$") && JSON.stringify(p).includes("1,300 pts") && !JSON.stringify(p).includes('"412'), "the page with the result: the rows in points, the prize not said twice")
 
-console.log("The panel beside his car")
+console.log("The panel above his car")
 const card = { id: "7", name: "Bastion", style: "Reckless", his: { hp: 412, weight: 1480, top: 268, sprint: 4.3 }, mine: { hp: 356, weight: 1610, top: 251, sprint: 5.2 }, go: "Race him", goKey: "t", kind: "Any race", kindKey: "u" }
 const pose = (how, x, y, m) => hud.pose([1, 0, 0, 0, 0, 0, 0, how, x, y, m]), R = () => hud.info().rival
 run(500, () => hud.feed(msg({ card })), () => hud.pose([1, 0, 0, 0, 0, 0, 0])); check(!R().on, "a card without a place: nothing")
 run(500, () => hud.feed(msg({ card })), () => pose(1, 0.5, 0.42, 20))
 check(R().up === 1 && ["BASTION", "Reckless", "faster than you", "412", "356", "Race him", "Any race"].every(w => words("rival").includes(w)), "there, with his values and yours")
-let apart_ = 1e9, worst = 0
-for (const x of [0.02, 0.3, 0.45, 0.5, 0.55, 0.7, 0.98]) for (const y of [0.05, 0.4, 0.9]) { run(700, () => hud.feed(msg({ card })), () => pose(1, x, y, 20)); const r = R(); apart_ = Math.min(apart_, r.x > 960 ? r.x - 960 : 960 - r.x - r.w); worst = Math.max(worst, r.x + r.w - (1920 - 394), 394 - r.x); if (r.y < 140 || r.y + r.h > 700) worst = 999 }
-check(apart_ >= 200 && worst <= 1, `wherever he is: ${Math.round(apart_)} points beside the middle of the road at least, never over the cards at the sides`)
-let flips = 0, side = R().side
-run(8000, () => hud.feed(msg({ card })), t => { pose(1, 0.5 + 0.035 * Math.sin(t / 200), 0.42, 20); if (R().side !== side) { flips++; side = R().side } }); check(flips <= 1, "he weaves in the middle: it stays on its side")
+let off_ = 0, out_ = 0
+for (const x of [0.2, 0.3, 0.45, 0.5, 0.55, 0.8]) for (const y of [0.3, 0.42, 0.7]) { run(700, () => hud.feed(msg({ card })), () => pose(1, x, y, 14)); const r = R(); off_ = Math.max(off_, Math.abs(r.x + r.w / 2 - x * 1920), Math.abs(r.y + r.h + 16 - y * 1080)) }
+check(off_ < 1, `right above his roof wherever he is: ${off_.toFixed(1)} points off at most`)
+for (const x of [0.02, 0.98]) for (const y of [0.05, 0.99]) { run(700, () => hud.feed(msg({ card })), () => pose(1, x, y, 14)); const r = R(); if (r.x < 48 || r.x + r.w > 1920 - 48 || r.y < 80 || r.y + r.h > 1080) out_++ }
+check(!out_, "at the edges of the picture it stays inside")
+run(700, () => hud.feed(msg({ card })), () => pose(1, 0.5, 0.42, 55)); check(R().big < 0.8 && R().big >= 0.7, "far away: smaller, " + R().big.toFixed(2)); run(700, () => hud.feed(msg({ card })), () => pose(1, 0.5, 0.42, 10)); check(R().big > 0.99, "close: full size")
 let jerk = 0, was = null; const seedy = t => ((t * 7919) % 13) / 13 - 0.5
 run(4000, () => hud.feed(msg({ card })), t => { pose(1, 0.6 + seedy(t) * 0.004, 0.42, 20); if (t > 1000) { if (was) jerk = Math.max(jerk, Math.abs(R().x - was)); was = R().x } }); check(jerk < 2, "his car shakes by 8 points: the panel by " + jerk.toFixed(1) + " a picture")
 run(200, () => hud.feed(msg({ card })), () => pose(2, 0, 0.4, 5)); run(900, () => hud.feed(msg({ card })), () => pose(2, 0, 0.4, 5)); check(Math.abs(R().x - 48) < 1, "behind you: at the edge on his side")

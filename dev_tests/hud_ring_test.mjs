@@ -324,6 +324,11 @@ console.log("Patrol cars, risk, the way the camera looks")
   feed(2000, { marks: [P(1, 0, 600)] }); check(marks("place").length === 0, "no risk any more: gone")
   feed(900, { marks: [P(1, 0, 600)], risk: { text: "Speeding", near: 0 } }); check(marks("place").length === 0, "near 0 is no risk")
   feed(300, { marks: [], risk: { near: 1 } }); feed(300, { marks: [{ kind: "patrol", x: 5, y: 5 }], risk: {}, look: 1 }); check(shown, "without any of the new fields")
+  { // where he looks
+    const fan = h => { last(() => feed(900, { marks: [P(1, 0, 90, { h, fan: 1.2, near: 22 })] })); map.calls.length = 0; feed(112, { marks: [P(1, 0, 90, { h, fan: 1.2, near: 22 })] }); return map.calls.filter(c => c[0] === "arc" && Math.abs(c[3] - 100 * k) < 0.6).pop() }, f = fan(0), g = fan(PI / 2)
+    check(f && near(f[5] - f[4], 2.4, 0.01) && near(angle((f[4] + f[5]) / 2), angle(-PI / 2), 0.02) && near(angle((g[4] + g[5]) / 2), angle(0), 0.02), "a fan the way he looks, and it turns with him")
+    check(map.calls.some(c => c[0] === "arc" && near(c[3], 22 * k, 0.6)), "a small round behind his back")
+  }
   const cone = look => { feed(600, { marks: [], look }); map.calls.length = 0; feed(112, { marks: [], look }); const n = map.calls.findIndex(c => c[0] === "drawImage" && c[1].key && c[1].key.startsWith("cone")); return n < 0 ? null : map.calls.slice(0, n).filter(c => c[0] === "rotate").pop()[1] }
   check(near(angle(cone(1.2)), 1.2, 0.01) && near(angle(cone(-3.1)), -3.1, 0.01) && cone(undefined) === null, "the cone points where the camera looks, also across the back; no direction, no cone")
 }

@@ -254,19 +254,21 @@ end
 
 local function showWay(p)
   local to = p and vec3(p.x, p.y, p.z) or nil
-  if p and p.via and p.via[1] then -- the way is given: along these places
+  local given = p and (p.via and p.via[1] or p.on and p.on[1])
+  if given then -- the way is given: along these places
     to = {}
-    for i, v in ipairs(p.via) do to[i] = vec3(v[1], v[2], v[3]) end
+    for i, v in ipairs(p.via or {}) do to[i] = vec3(v[1], v[2], v[3]) end
     to[#to + 1] = vec3(p.x, p.y, p.z)
+    for _, v in ipairs(p.on or {}) do to[#to + 1] = vec3(v[1], v[2], v[3]) end
   end
   -- along given places the game would put its white column on every one of them, and once the player is past one it slides along with his car: then without it.
   -- The race draws its own, at the next checkpoint (races.lua)
-  if core_groundMarkers then core_groundMarkers.setPath(to, p and {clearPathOnReachingTarget = not (p.via and p.via[1]), async = true} or nil) end
+  if core_groundMarkers then core_groundMarkers.setPath(to, p and {clearPathOnReachingTarget = not given, async = true} or nil) end
 end
 
 -- a place on a given way that he has passed is no longer one he has to go to. Otherwise the game leads him back there as soon as he leaves the road
 local function passed()
-  local path = way and way.via and core_groundMarkers and core_groundMarkers.routePlanner and core_groundMarkers.routePlanner.path
+  local path = way and (way.via or way.on) and core_groundMarkers and core_groundMarkers.routePlanner and core_groundMarkers.routePlanner.path
   if path and path[3] and path[1].fixed then path[1].fixed = nil end
 end
 
@@ -767,7 +769,7 @@ local function mark(i, kind, p, dist)
   local m = markPool[i] or {}
   markPool[i] = m
   m.kind, m.x, m.y, m.dist = kind, math.floor(p.x * 10) / 10, math.floor(p.y * 10) / 10, dist
-  m.id, m.vx, m.vy, m.range, m.sees = p.id, p.vx, p.vy, p.range, p.sees
+  m.id, m.vx, m.vy, m.range, m.sees, m.h, m.fan, m.near = p.id, p.vx, p.vy, p.range, p.sees, p.h, p.fan, p.near
   m.r, m.inside = p.r, p.inside -- a hideout
   return i
 end
@@ -856,7 +858,7 @@ local function look(dt) -- a few times per second
   end
   updateJob(dt, news, said)
   findOffers(dt)
-  if way and guide ~= 'job' and pickFor <= 0 and places.to(way, me.x, me.y) < 12 then guide, way = nil, nil end -- we are there, and the game has taken its line away
+  if way and guide ~= 'job' and pickFor <= 0 and not way.via and places.to(way, me.x, me.y) < 12 then guide, way = nil, nil end -- we are there, and the game has taken its line away
   if not key.down or not offer or not offer.kind then findOffer()
   elseif math.abs(me.speed) > 3 or offer.kind == 'fuel' and math.abs(me.speed) > STILL then flush() findOffer() end
   findMarks()
@@ -964,7 +966,10 @@ local function update(dtReal, dtSim)
       local was = bar.on
       local go = nitrous.update(bar, how, dtSim)
       local note = nitrous.note(bar)
-      if note and not visit and not shop then ear('nitro_' .. note) end
+      if note and not visit and not shop then
+        ear('nitro_' .. note)
+        if note == 'full' then tell('Nitrous recharged', 'good') end -- the ding alone did not say what it was for
+      end
       if go ~= was or renewIn <= 0 then
         renewIn = RENEW
         command(me.id, string.format('if beamforspeed_car then beamforspeed_car.nitrous(%s,%.3f) end', tostring(go), bar.left))
@@ -1118,14 +1123,14 @@ local function roadsCame()
   safely('The traffic', extras.again)
 end
 
--- directions to something that is going on (a race, an event): x, y, z, name. nil = no more
-local function eventWay(x, y, z, name, via)
+-- directions to something that is going on (a race, an event): x, y, z, name. nil = no more. via: along these places, on: and how it goes on after that
+local function eventWay(x, y, z, name, via, on)
   if not x then
     if guide == 'event' then noWay() end
     return
   end
   if guide == 'job' then return end
-  guide, way, wayIn, pickFor, hud.route = 'event', {kind = 'event', x = x, y = y, z = z or me.z, name = name, via = via}, nil, 0, nil
+  guide, way, wayIn, pickFor, hud.route = 'event', {kind = 'event', x = x, y = y, z = z or me.z, name = name, via = via, on = on}, nil, 0, nil
   safely('The directions', showWay, way)
 end
 
@@ -1270,6 +1275,7 @@ local function drawWindow()
       end
       if police() and not watch.on and im.Button('Start a police chase') then extras.wanted(3, 'asked for') end
       if police() and not watch.on and im.Button('Start a traffic stop') then extras.wanted(1, 'asked for') end
+      if im.Button(M.roadView and M.roadView.isOn() and 'Hide what the AI thinks' or 'Show what the AI thinks') then M.toggleRoadView() end
       if im.Button('Leave Beam for Speed') then
         if beamforspeed_career and beamforspeed_career.isRunning() then beamforspeed_career.leave() else stop() end -- back to the title screen when it began there
       end
@@ -1282,6 +1288,7 @@ end
 M.onUpdate = function(dtReal, dtSim)
   if windowOpen[0] and getCurrentLevelIdentifier() then drawWindow() end
   if on then safely('Beam for Speed', update, dtReal, dtSim) if not visit and not shop then extras.cards(dtReal) end end
+  if M.roadView then safely('The road view', M.roadView.update, dtSim) end
 end
 -- right before the picture is drawn, after the physics: only here the car is where it will be seen
 M.onPreRender = function(dtReal, dtSim)
@@ -1322,7 +1329,11 @@ M.onVehicleSpawned = function(id)
   end
   if on and id == me.id then carReloaded() end
 end -- other parts were fitted: the car is new inside
-M.onVehicleResetted = function(id) if on and id == me.id then extras.reset(id) end end
+M.onVehicleResetted = function(id)
+  if not on or id ~= me.id then return end
+  if bar then nitrous.hold(bar, false) bar.on, renewIn = false, 0 end -- a key that is still down has to be pressed again
+  extras.reset(id)
+end
 M.onNavgraphReloaded = function() safely('The new roads', roadsCame) end
 M.onClientEndMission = function() stop() end
 M.onExtensionUnloaded = function() stop() end
@@ -1339,6 +1350,11 @@ M.boost = function()
 end
 M.toggle = function() if on then stop() else start() end end
 M.toggleWindow = function() windowOpen[0] = not windowOpen[0] end
+-- what the traffic, the police and the racers think, drawn into the world. Loaded when somebody asks for it for the first time
+M.toggleRoadView = function()
+  M.roadView = M.roadView or require('/lua/ge/extensions/beamforspeed/roadview')
+  M.roadView.toggle()
+end
 M.isOn = function() return on end
 M.hudShown = function(yes) seen = yes and true or false end -- sent by the display itself
 M.getSave = function() return purse and wallet.data(purse) end

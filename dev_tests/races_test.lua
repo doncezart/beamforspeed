@@ -323,6 +323,7 @@ FS = {fileExists = function() return true end, directoryExists = function() retu
 do local things = {} -- the finish gate
   createObject = function() return {setField = nop, registerObject = nop, setPosRot = nop, setScale = nop, delete = function(s) things[s.n] = nil gates = gates - 1 end, getId = function(s) gates = gates + 1 s.n = #things + 1 things[s.n] = s return s.n end} end
   scenetree = {findObject = nop, findObjectById = function(i) return things[i] end} GATE = things
+  settings = settings or {getValue = function() return false end}
   ColorF = ColorF or function() return {} end quatFromDir = quatFromDir or function() return {x = 0, y = 0, z = 0, w = 1} end end
 castRayStatic = function(from, dir, far) return dir.z < -0.5 and min(far, from.z) or far end
 core_camera = core_camera or {getPosition = function() return vec3(0, 0, 500) end, getForward = function() return vec3(0, 0, -1) end} -- from above everything is seen: nobody is put anywhere
@@ -638,6 +639,19 @@ do
   setup({route = road, s = 300}) chosen('sprint') lead({route = road, s = 300}) for _ = 1, 100 do frame({}) end
   cars[77], map.objects[77] = nil, nil for _ = 1, 120 do frame({}) end
   check(races.result() and money > 0 and not races.isRunning(), 'his car is gone: the race is over, nothing hangs')
+  do -- the game's place of a car is not its middle: here his is 0.6 m beside it and mine 1 m in front of it
+    setup({route = road, s = 300}) chosen('sprint') lead({route = road, s = 300})
+    for _ = 1, 400 do frame({top = 0}) end -- standing, so that only the place changes
+    local i, m = races.info(), W.me
+    local h, plain = i.his, i.state.me
+    traffic.middle = function(id, x, y) if id == 77 then return x + 0.6 * h.dy, y - 0.6 * h.dx end return x - m.dx, y - m.dy end
+    for _ = 1, 20 do frame({top = 0}) end
+    local ox, oy = h.x - map.objects[77].pos.x, h.y - map.objects[77].pos.y
+    check(i.phase == 'race' and abs(sqrt(ox * ox + oy * oy) - 0.6) < 0.01, string.format('he measures from the middle of his car, %.2f m beside the place the game says', sqrt(ox * ox + oy * oy)))
+    check(abs(i.state.me - plain - 1) < 0.05, string.format('and the line waits for the front of mine: %.2f m further than from the place the game says', i.state.me - plain))
+    traffic.middle = nil
+    races.stop() races.start(services)
+  end
 end
 end
 

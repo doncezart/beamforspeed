@@ -1,7 +1,7 @@
 -- The transports of money, in five tiers: from a small van nobody guards to a bank truck between two armoured police 4x4s. One set of rules for all:
 --   drive    they drive a real route at a normal speed, and nobody knows more than what he sees
 --   flee     the player has hit one of them or blocked the road: the driver wants to get away and does not mind what happens to the player.
---            Every hit and every wall costs the truck a part of its armour, and the less there is left, the wilder he drives
+--            Every hard hit and every wall damages the truck, and the worse it is, the wilder he drives. The police are called at once
 --   dying    the engine is gone, it rolls out
 --   collect  it stands for good, the doors are open: whoever stands in the circle behind it gets the money, bag by bag. And so do the police come
 --   carry    the money is only the player's when he has got away with it
@@ -19,32 +19,35 @@ local M = {}
 local sqrt, max, min, floor, abs = math.sqrt, math.max, math.min, math.floor, math.abs
 local far, money = core.far, kinds.money
 
--- hit: part of the armour a hit takes for every m/s above the first 1.5, most: at most by one hit. crash: damage of the car (as the game counts
--- it) that is worth the whole armour. police: s from the alarm until the police are there. quick: s in which a fast job is done, slow: a slow one.
+-- crash: the damage that ends it, counted as the game counts it: the energy that went into bent metal. Nothing else wears it down, so what the display says
+-- is what one sees. Measured in the game, with a car: the bank truck takes 60 from a push with 6 m/s, 1200 at 12, 3300 in its side at 18, 5500 at 20 and 6100
+-- in its front at 16. The van 40 at 4, 500 at 8, 5000 on a corner at 10 and 11000 to 13000 at 14. quick: s in which a fast job is done, slow: a slow one.
 -- engine: hp per tonne, at most times its own, extra weight on the wheels (g), help from outside (m/s2). The bank truck has 31 hp per tonne and
 -- needs 28 s to 100 km/h: as it is, nobody would call that a getaway
 -- at: heat the moment it is attacked. heat: when it is open, more: when the money is in the car. load: s it takes, bags: in so many slices.
 -- weight: how often, against the other tiers and all the other events. second, first: who drives behind it and in front of it. need: not without him.
 -- chance: how often there is one in front. pin: times the usual time it has to be held
 M.RULES = {
-  cash = {tier = 1, title = 'Cash van', weight = 1.7, every = 900, loot = {900, 1500}, heat = 3, load = 5, bags = 5, name = 'van', head = 'van', hit = 0.021, most = 0.2, crash = 45000, police = 110, quick = 45, slow = 130, engine = {115, 2.5, 0.12, 0.5}},
-  guarded = {tier = 2, title = 'Guarded cash van', weight = 1.2, every = 1100, loot = {1800, 2800}, heat = 3, more = 4, load = 6, bags = 6, name = 'van', head = 'van', hit = 0.018, most = 0.17, crash = 52000, police = 90, quick = 50, slow = 140, engine = {120, 2.6, 0.12, 0.6},
+  cash = {tier = 1, title = 'Cash van', weight = 1.7, every = 900, loot = {900, 1500}, at = 3, heat = 3, load = 5, bags = 5, name = 'van', head = 'van', crash = 25000, quick = 45, slow = 130, engine = {115, 2.5, 0.12, 0.5}},
+  guarded = {tier = 2, title = 'Guarded cash van', weight = 1.2, every = 1100, loot = {1800, 2800}, at = 3, heat = 3, more = 4, load = 6, bags = 6, name = 'van', head = 'van', crash = 30000, quick = 50, slow = 140, engine = {120, 2.6, 0.12, 0.6},
     second = 'patrol', need = true},
-  convoy = {tier = 3, title = 'Bank convoy', weight = 0.9, every = 1500, bank = true, loot = {4000, 6500}, heat = 4, more = 5, load = 8, bags = 8, name = 'truck', head = 'truck', hit = 0.0135, most = 0.13, crash = 90000, police = 100, quick = 60, slow = 170, engine = {80, 2.8, 0.12, 0.9},
+  convoy = {tier = 3, title = 'Bank convoy', weight = 0.9, every = 1500, bank = true, loot = {4000, 6500}, at = 4, heat = 4, more = 5, load = 8, bags = 8, name = 'truck', head = 'truck', crash = 9000, quick = 60, slow = 170, engine = {80, 2.8, 0.12, 0.9},
     second = 'patrol', first = 'patrol', chance = 0.35},
-  heavy = {tier = 4, title = 'Heavy bank convoy', weight = 0.5, every = 1800, bank = true, loot = {8500, 13000}, heat = 6, more = 7, load = 11, bags = 11, name = 'truck', head = 'truck', hit = 0.0115, most = 0.115, crash = 105000, police = 40, quick = 65, slow = 180, engine = {88, 3, 0.13, 1.1}, pin = 1.25,
+  heavy = {tier = 4, title = 'Heavy bank convoy', weight = 0.5, every = 1800, bank = true, loot = {8500, 13000}, at = 6, heat = 6, more = 7, load = 11, bags = 11, name = 'truck', head = 'truck', crash = 12000, quick = 65, slow = 180, engine = {88, 3, 0.13, 1.1}, pin = 1.25,
     second = 'patrol', first = 'patrol', chance = 1, need = true},
-  reserve = {tier = 5, title = 'Federal convoy', weight = 0.25, every = 2400, bank = true, loot = {18000, 28000}, at = 10, heat = 10, load = 15, bags = 14, name = 'truck', head = 'truck', hit = 0.0095, most = 0.1, crash = 125000, police = 0, quick = 70, slow = 200, engine = {96, 3.2, 0.14, 1.3}, pin = 1.5,
+  reserve = {tier = 5, title = 'Federal convoy', weight = 0.25, every = 2400, bank = true, loot = {18000, 28000}, at = 10, heat = 10, load = 15, bags = 14, name = 'truck', head = 'truck', crash = 16000, quick = 70, slow = 200, engine = {96, 3.2, 0.14, 1.3}, pin = 1.5,
     second = 'armor', first = 'armor', chance = 1, need = true},
 }
 M.TIERS = {'cash', 'guarded', 'convoy', 'heavy', 'reserve'}
 M.TOUGH = {0.2, 0.35, 0.55, 0.75, 1} -- how full the armour stands on the card, by tier
+M.WHEEL = 0.15                     -- a wheel or a tyre that is gone
+M.SOFT = 3                         -- hits without a dent until somebody tells the player why nothing happens
 M.SEEN = 180                       -- m: this near the player hears of it
 M.APART = 300                      -- s after one the player has met until the next transport of any tier
 -- head: how he drives. The armoured 4x4 has 3.5 t and 292 hp: it takes twice as much, and it pushes
 M.GUARDS = {
-  patrol = {hit = 0.03, most = 0.3, head = 'guard', engine = {170, 1.8, 0.2, 0}, name = 'guard'},
-  armor = {hit = 0.014, most = 0.15, head = 'armor', engine = {165, 2.4, 0.2, 0.8}, name = 'armoured guard'},
+  patrol = {crash = 60000, head = 'guard', engine = {170, 1.8, 0.2, 0}, name = 'guard'},
+  armor = {crash = 15000, head = 'armor', engine = {165, 2.4, 0.2, 0.8}, name = 'armoured guard'},
 }
 M.GUARD_AWAY, M.GUARD_LOST = 260, 15 -- m, and s until a guard gives up the player
 M.TRUCK_LOST, M.TRUCK_BACK = 110, 60 -- m from the truck: a guard who has lost it that far wants the player, until he is as near as this again
@@ -175,34 +178,25 @@ end
 -- What it costs him
 ---------------------------------------------------------------------------------------------------
 
--- Who ran into whom? The driver swerving into the player costs him little, the player coming at him costs him all of it
-local function share(c, a)
-  local me = c.me
-  local rx, ry = a.x - me.x, a.y - me.y
-  local d = max(0.1, sqrt(rx * rx + ry * ry))
-  local mine = ((c.mvx or me.vx or 0) * rx + (c.mvy or me.vy or 0) * ry) / d
-  local his = -((a.wx or a.vx) * rx + (a.wy or a.vy) * ry) / d
-  return mine >= his and 1 or 0.4
-end
-
-local function wear(c, e, a, health, R, name, dt)
+-- What is left of a car, 1 to 0: its real damage since the alarm, as the game counts it, and the wheels it has lost. A push that bends nothing costs nothing
+local function wear(c, a, health, R, name)
   local loss = 0
-  if a.hit and a.hit > 1.5 then
-    loss = min(R.most, (a.hit - 1.5) * R.hit) * share(c, a)
-  end
-  if a.touch and a.head then loss = loss + 0.006 * dt end -- metal on metal
   local now = a.id and c.o.damage(a.id)
   if now then
-    a.damage = a.damage or now
-    local more = now - a.damage
-    if more > 0 and R.crash then loss = loss + min(0.15, more / R.crash) * (a.quiet < 1 and 0.3 or 1) end -- walls, poles, other cars
-    if a.hit or more > 1500 then c:log(string.format('Robbery: %s %s, damage +%d, %d %% left', name, a.hit and string.format('hit with %.1f m/s', a.hit) or 'crashed', floor(more), floor((health - loss) * 100)), true) end
+    local more = max(0, now - (a.damage or now))
     a.damage = now -- also when it was made new
+    loss = more / R.crash
   end
   local broken = a.broken or 0
-  if broken % 10 > (a.brokenBefore or 0) then loss, a.brokenBefore = loss + 0.12 * (broken % 10 - (a.brokenBefore or 0)), broken % 10 end -- a wheel or a tyre
-  if broken >= 10 then loss = 1 end
-  return max(0, health - loss)
+  if broken % 10 > (a.brokenBefore or 0) then loss, a.brokenBefore = loss + M.WHEEL * (broken % 10 - (a.brokenBefore or 0)), broken % 10 end
+  if broken >= 10 then loss = 1 end -- the engine
+  health = max(0, health - loss)
+  if a.hit and a.hit > 1.5 then a.struck = max(a.struck or 0, a.hit) end
+  if (a.told or 1) - health > 0.04 or health <= 0 and (a.told or 1) > 0 then
+    c:log(string.format('Robbery: %s %s, %d %% left, damage %d', name, a.struck and string.format('hit with %.1f m/s', a.struck) or 'crashed', floor(health * 100), floor(now or 0)), true)
+    a.told, a.struck = health, nil
+  end
+  return health
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -268,7 +262,7 @@ local function guards(c, e, dt)
   for _, name in ipairs(GUARDS) do
     local g = e[name]
     if g then
-      g.armour = wear(c, e, g, g.armour, g.rule, g.rule.name, dt)
+      g.armour = wear(c, g, g.armour, g.rule, g.rule.name)
       g.far = (g.dist > M.GUARD_AWAY or not g.near) and (g.far or 0) + dt or 0
       if g.armour <= 0 then wreck(c, e, g)
       elseif g.far > (g.key and 3 or 1) * M.GUARD_LOST then
@@ -311,7 +305,7 @@ local function alarm(c, e, R, why)
   e.health, e.got, e.sent, e.pin, e.flip, e.gone = 1, 0, 0, 0, 0, 0
   e.luck, e.hurt = c:rnd(), c.me.damage or 0
   local t = e.truck
-  if t.hit then e.health = wear(c, e, t, 1, R, R.name, 0) end -- the first hit counts as well
+  e.health = wear(c, t, 1, R, R.name) -- the first hit counts as well
   if not takeWheel(c, e, t, R.head, R.engine) then
     if far(t.x, t.y, e.goal.x, e.goal.y) < 1500 then aim(c, e, 1800) end
     order(c, e, t, M.RUN, true)
@@ -324,12 +318,10 @@ local function alarm(c, e, R, why)
       if not (g.police and c.chase.on) and not takeGuard(c, e, g) then byRoad(c, e, g) end
     end
   end
-  if R.at or c.chase.on then
-    e.called = R.at ~= nil
-    police(c, e, R.at or c.chase.heat or 1, 'Robbery: ' .. R.title:lower())
-  end
+  c.o.crime('robbery', c.me.x, c.me.y, c.me.z, {})
+  police(c, e, max(R.at, c.chase.on and c.chase.heat or 1), 'Robbery: ' .. R.title:lower()) -- the driver has pressed his button
   e.arrived = false
-  c:say((R.at and 'Alarm! Every police car in the city is on its way. Ram the ' or 'Alarm! Ram the ') .. R.name .. ' until its armour is gone', 'bad', true)
+  c:say((R.at >= 10 and 'Alarm! Every police car in the city is on its way. ' or 'Alarm! The police are on their way. ') .. 'Wreck the ' .. R.name .. ' or box it in', 'bad', true)
   return 'flee'
 end
 
@@ -348,7 +340,6 @@ local function open(c, e, R, how)
   c:halt(t, R.bank and looks.bankDoors() or nil)
   t.need = false
   c:say(string.format('%s Take the money: %s inside%s', how, dollars(e.loot), quickly > 0.8 and ', a fast job' or clean > 0.8 and ', a clean job' or ''), 'good', true)
-  c.o.crime('robbery', c.me.x, c.me.y, c.me.z, {})
   police(c, e, R.heat, 'Robbery: ' .. R.title:lower())
   return 'collect'
 end
@@ -387,11 +378,11 @@ local function make(id)
   local R = M.RULES[id]
   local title = R.title
   -- the card at the side of the display: what is in it, how hard it is to open, who drives with it, what it costs
-  local card = {name = title, tier = R.tier, tiers = #M.TIERS, reward = {lo = R.loot[1], hi = R.loot[2]}, armour = M.TOUGH[R.tier], heat = R.at or R.more or R.heat, how = 'Ram it until its armour is gone'}
+  local card = {name = title, tier = R.tier, tiers = #M.TIERS, reward = {lo = R.loot[1], hi = R.loot[2]}, armour = M.TOUGH[R.tier], heat = R.more or R.heat, how = 'Wreck it with hard hits, or box it in'}
   return {id = id, title = title, every = R.every, moves = true, life = 420, near = 180, forget = 2400, robbery = true,
     chaseOk = true, jumpOk = true, carOk = true, place = {where = 'road', straight = true}, quick = quick,
     bustedText = 'Busted. The money is gone',
-    info = {flee = 'You are robbing a money transport. Ram it until its armour is gone or box it in, before the police arrive.', dying = 'The armour is gone. Stay close until it stops, then take the money.',
+    info = {flee = 'You are robbing a money transport and the police know. Hit it hard, at speed, until it is wrecked, or box it in until the driver gives up.', dying = 'It is wrecked. Stay close until it stops, then take the money.',
       collect = 'Stand in the circle until the money is in your car. The longer you stay, the more you get.', carry = 'The money is in your car. It is yours once the police have lost you.'},
     weight = function(c)
       for _, other in ipairs(M.TIERS) do if c.lastAt[other] and c.time - c.lastAt[other] < M.APART then return 0 end end
@@ -432,6 +423,7 @@ local function make(id)
       wait = function(c, e, dt)
         local t = e.truck
         if e.arrived then return c:finish(e, 'gone') end -- the money is in the bank
+        for _, a in ipairs(e.actors) do a.damage, a.was = a.was, a.id and c.o.damage(a.id) or nil end -- as it was a moment ago: the first hit counts too
         for _, name in ipairs({'first', 'second'}) do
           if e[name] and e[name].hit and e[name].hit > 2.5 then return alarm(c, e, R, 'the player hit the escort') end
         end
@@ -476,7 +468,13 @@ local function make(id)
         end
         e.fled = e.phaseTime
         guards(c, e, dt)
-        e.health = wear(c, e, t, e.health, R, R.name, dt)
+        e.health = wear(c, t, e.health, R, R.name)
+        if t.hit and t.hit > 1.5 then e.softAt, e.softWas = c.time + 0.5, e.softAt and e.softWas or e.health end -- bent anything?
+        if e.softAt and c.time > e.softAt then
+          e.soft = e.softWas - e.health < 0.02 and (e.soft or 0) + 1 or 0
+          e.softAt = nil
+          if e.soft == M.SOFT then c:say('Pushing does not hurt it. Take a run-up and hit it at speed, or box it in', 'info') end
+        end
         if e.phaseTime > M.HOT then -- nobody gets away from somebody who sits on his bumper for four minutes, and nobody follows for ever either
           if not e.hot then e.hot = true c:log('Robbery: the engine overheats') c:say('It has run too long and is getting weaker. Stay on it', 'good') end
           e.health = max(0, e.health - dt / 80)
@@ -484,8 +482,8 @@ local function make(id)
         local slow = t.speed < 1.8
         if e.health <= 0 then
           if t.head then c.o.send(t.id, 'if beamforspeed_getaway then beamforspeed_getaway.die() end') else c:halt(t) end
-          e.why = 'the armour is used up'
-          c:say('Its armour is gone! Stay with the ' .. R.name .. ' until it stops', 'good', true)
+          e.why = 'it is wrecked'
+          c:say('It is wrecked! Stay with the ' .. R.name .. ' until it stops', 'good', true)
           return 'dying'
         end
         if t.head then -- it gets weaker
@@ -493,7 +491,7 @@ local function make(id)
           if pull ~= (t.pull or 1) then
             t.pull = pull
             c.o.send(t.id, string.format('if beamforspeed_getaway then beamforspeed_getaway.tune(%d,%.2f,%.2f,0) end', floor(R.engine[1] * pull), R.engine[2], R.engine[3]))
-            c:say('Its armour is almost gone. A few more hits', 'good')
+            if pull < 1 then c:say('It is badly damaged. Keep hitting it', 'good') end
           end
           if t.head.word ~= t.lastWord then
             t.lastWord = t.head.word
@@ -511,14 +509,6 @@ local function make(id)
         if t.near and t.dist < M.AWAY then e.gone = 0 else e.gone = e.gone + dt end
         if e.gone > M.AWAY_FOR then return c:finish(e, 'failed', 'The ' .. R.name .. ' got away') end
 
-        -- they have called the police: whoever is quick is done before they come
-        local left = R.police - e.phaseTime
-        if left <= 0 and not e.called then
-          e.called = true
-          if not c.chase.on then police(c, e, max(2, R.heat - 1), 'Robbery: ' .. R.title:lower()) end
-          c:say('The police are here. Finish it', 'bad')
-        end
-        local clock = left > 0 and not c.chase.on and left or nil
         local act = t.head and t.dist < 40 and ACTS[t.head.word]
         local words, tone = nil, nil
         if t.dist > M.WARN then words, tone = task(c, e, 'away', true), 'bad'
@@ -528,16 +518,16 @@ local function make(id)
         else words = task(c, e, 'ram') end
         local m = floor(t.dist / 10 + 0.5) * 10
         local line = words == 'away' and 'He is getting away: ' .. m .. ' m' or words == 'hold' and 'Hold it there: ' .. max(1, math.ceil(need - e.pin)) .. ' s'
-          or words == 'catch' and 'Catch up: ' .. m .. ' m' or words == 'ram' and string.format('Ram it. Armour left: %s', percent(e.health)) or words
-        c:show(e, line, e.health, clock, tone, t.x, t.y)
-        c.view.partName = 'Armour'
+          or words == 'catch' and 'Catch up: ' .. m .. ' m' or words == 'ram' and string.format('Hit it hard. Condition: %s', percent(e.health)) or words
+        c:show(e, line, e.health, nil, tone, t.x, t.y)
+        c.view.partName = 'Condition'
       end,
 
       dying = function(c, e, dt)
         local t = e.truck
         if t.speed < 1 or e.phaseTime > 14 or not t.near then return open(c, e, R, R.bank and 'The back doors are open!' or 'It is broken open!') end
         guards(c, e, dt)
-        c:show(e, 'Its armour is gone. Stay with it until it stops', 0, nil, 'good', t.x, t.y)
+        c:show(e, 'It is wrecked. Stay with it until it stops', 0, nil, 'good', t.x, t.y)
       end,
 
       collect = function(c, e, dt)

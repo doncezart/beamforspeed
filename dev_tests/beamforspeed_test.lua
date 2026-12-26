@@ -877,14 +877,18 @@ do
   C.nitrous(true, 1) for _ = 1, 20 do frame() end
   check(engine.nitrousOxideTorque > 100, 'and the nitrous still works after it')
   C.onReset() check(not playing and roar.volume == 0 and voice.nitro_body.volume == 0, 'a reset while it burns: silent at once, no fading')
+  C.nitrous(true, 1) for _ = 1, 10 do frame() end C.onReset()
+  local loud = '' for name, v in pairs(voice) do if v.volume > 0 and name:find('nitro') then loud = loud .. name .. ' ' end end
+  check(loud == '', 'nor does a blow that has just begun: ' .. loud)
   for _ = 1, 60 do frame() end
   -- how it feels: a blow, it settles, it builds up
-  local function burnt(s) local list = {} for i = 1, s * 50 do C.nitrous(true, 1) frame() list[i] = {engine.nitrousOxideTorque, roar.volume, voice.nitro_body.volume, roar.pitch, tonumber(calls.report:match('%(9,([%d.]+)'))} end return list end
+  local function burnt(s) local list = {} for i = 1, s * 50 do C.nitrous(true, 1) frame() list[i] = {engine.nitrousOxideTorque, roar.volume, voice.nitro_body.volume, roar.pitch, tonumber(calls.report:match('%(9,([%d.]+)')), hit = voice.nitro_hit.volume} end return list end
   local function rest(s) for _ = 1, s * 50 do C.nitrous(false) frame() end end
   engine.outputAV1 = 500 rest(3)
   local n = #played
   local b = burnt(5)
-  check(played[n + 1] == 'nitro_start' and played[n + 2] == 'nitro_hit' and voice.nitro_hit.volume == 1, 'it begins with a blow')
+  check(played[n + 1] == 'nitro_start' and played[n + 2] == 'nitro_hit' and b[5].hit == 1, 'it begins with a blow')
+  check(voice.nitro_hit.volume == 0 and voice.nitro_start.volume == 0, 'and once the blow is over it is put away: the game plays every loud voice again on a reset')
   check(b[6][2] > b[30][2] + 0.15 and b[250][2] > b[30][2] + 0.05 and b[250][3] > b[30][3] + 0.15 and b[250][4] > b[30][4] + 0.03, string.format('the roar: %.2f, settles at %.2f, grows to %.2f. The weight under it %.2f to %.2f, pitch %.2f to %.2f', b[6][2], b[30][2], b[250][2], b[30][3], b[250][3], b[30][4], b[250][4]))
   local most, sum = 0, 0 for i = 1, 250 do most, sum = math.max(most, b[i][1]), sum + b[i][1] end
   local calm = b[250][1]

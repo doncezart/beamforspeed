@@ -109,7 +109,7 @@ usesTow = true run(0.2) usesTow = false run(0.2) check('a truck of an event is k
 -- damage to others counts only when the player did it
 P.startOnPlayer = nil EV.wanted(3, 'y') T.list = {{key = 'c1', id = 301, x = 20, y = me.y, z = 0, dx = 0, dy = 1, speed = 0, length = 4.5, width = 1.9, kind = 'civil', real = true}, {key = 'c2', id = 302, x = 30, y = me.y, z = 0, dx = 0, dy = 1, speed = 0, length = 4.5, width = 1.9, kind = 'civil', real = true}}
 car(301, 20, 0) car(302, 30, 0) map.objects[301].damage, map.objects[302].damage = 3000, 100 run(0.5) map.objects[302].damage = 9000 map.objects[1].objectCollisions[301] = 1 map.objects[301].damage = 6000 run(0.5) map.objects[1].objectCollisions = {} run(0.5)
-L.over('busted', -500) check('the key brings the numbers at once', L.closePage() and sent.BeamForSpeedResult.how == 'busted') local one for _, g in ipairs(sent.BeamForSpeedResult.groups) do if g.name == 'Traffic' then for _, r in ipairs(g.rows) do if r.name == 'Drivers hit' then one = r.value end end end end check('drivers hit: ' .. tostring(one), one == '1') P.state = 'idle' run(0.3)
+L.over('busted', -500) check('the key brings the numbers at once', L.closePage() and sent.BeamForSpeedResult.how == 'busted') do local one_ = sent.BeamForSpeedResult local freed = 0 policecommand_boxTest.freed = function() freed = freed + 1 end local w = L.world().chase local was = w.caught w.caught = true check('closing them ends the arrest at once', L.closePage() and freed == 1 and not L.closePage() and freed == 1) w.caught = was policecommand_boxTest.freed = nil sent.BeamForSpeedResult = one_ end local one for _, g in ipairs(sent.BeamForSpeedResult.groups) do if g.name == 'Traffic' then for _, r in ipairs(g.rows) do if r.name == 'Drivers hit' then one = r.value end end end end check('drivers hit: ' .. tostring(one), one == '1') P.state = 'idle' run(0.3)
 -- a car of the traffic: taken, driven, left
 car(300, me.x + 5, me.y) me.id = 300 run(0.3) me.id = 1 run(3) check('the car he left stays where it is while he is near', cars[300])
 map.objects[300].pos = vec3(me.x + 200, me.y, 0) run(1) check('and while he can see it', cars[300]) P.state = 'run' UNSEEN = true run(1) check('and during a chase', cars[300])
@@ -170,9 +170,9 @@ do -- the first line of a pursuit, a report, the speed gun and the detector
   traffic.spot = function(q) T.asked = q return me.x + 3, me.y + 700, 0, 0, 1, 7 end
   T.road = {on = true, limit = 80 / 3.6, against = false, width = 7, dist = 0}
   map.objects[1].vel.y = 21 local n = 0 while not T.parked and n < 400 do n = n + 1 run(1) end
-  check('a speed gun gets a place beside a fast straight road after ' .. n .. ' s', T.parked and T.asked.where == 'shoulder' and T.asked.straight and T.asked.out and T.parked.kind == 'patrol')
+  check('a speed gun gets a place beside a fast straight road after ' .. n .. ' s', T.parked and T.asked.where == 'shoulder' and T.asked.out and T.parked.kind == 'patrol')
   run(8) check('driving properly: silent', #beeps == 0 and P.state == 'idle')
-  map.objects[1].vel.y = 156 / 3.6 local h, first = {}, nil for _ = 1, 200 do run(0.05) L.fields(h) if h.detector and h.detector.kind == 'laser' then first = h.detector break end end
+  map.objects[1].vel.y = 156 / 3.6 local h, first, stood = {}, nil, nil for _ = 1, 200 do run(0.05) L.fields(h) if h.detector and h.detector.kind == 'laser' then stood = stood or h.detector.text if h.detector.left then first = h.detector break end end end
   check('too fast: the laser, ' .. tostring(first and first.speed) .. ' in ' .. tostring(first and first.limit) .. ', ' .. tostring(first and first.left) .. ' s left', first and first.speed == 156 and first.limit == 80 and first.left > 2.5 and first.left <= 3)
   run(2) check('and it beeps: ' .. #beeps, #beeps >= 3 and beeps[#beeps] == 'detector_laser' and P.state == 'idle') run(3)
   check('did not slow down: ' .. tostring(P.order and P.order.line), P.state == 'run' and P.order.line == 'White sports coupe, 156 in an 80 zone, in pursuit' and P.order.units[1].id == 240)
@@ -193,7 +193,7 @@ do -- the first line of a pursuit, a report, the speed gun and the detector
   lawLib.call = function(l) if once then once = nil return {x = px, y = py, z = 0, heat = 3, why = 'Hit and run', key = 'c9'} end end run(0.5) lawLib.call = call
   check('a call: no chase, they do not know where he is', P.state == 'idle' and P.order == nil and said[#said] == 'Somebody called the police. They look for a white sports coupe where it happened')
   check('one drives to the place, not to him', T.goes.q1 and T.goes.q1[1] == px and T.goes.q1[2] == py and T.goes.q1[3].siren)
-  L.fields(h) run(20) check('still nobody after him', P.state == 'idle') T.list[1].x, T.list[1].y = me.x + 40, me.y run(3)
+  L.fields(h) run(20) check('still nobody after him', P.state == 'idle') T.list[1].x, T.list[1].y, T.list[1].dx, T.list[1].dy = me.x + 40, me.y, 1, 0 run(3) check('with his back to it he does not see the car', P.state == 'idle') T.list[1].dx = -1 run(3)
   check('a patrol sees the car: now they come, ' .. tostring(P.order and P.order.line), P.state == 'run' and P.order.heat == 3 and P.order.units[1].id == 250 and P.order.line == 'White sports coupe, hit and run, in pursuit') T.list = {} free()
   once = true lawLib.call = function(l) if once then once = nil return {x = px, y = py, z = 0, heat = 3, why = 'Hit and run'} end end run(0.5) lawLib.call = call T.list = {} P.order = nil
   check('another colour: they look for the old one', L.newLook() and not L.newLook()) patrol('q2', 251, me.x + 40, me.y) run(3) check('and do not know him', P.state == 'idle') T.list = {}

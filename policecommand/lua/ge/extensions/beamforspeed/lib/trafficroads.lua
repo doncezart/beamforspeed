@@ -2,6 +2,8 @@
 -- Plain maths and no game calls. graph, positions and radius are those of map.getGraphpath().
 -- A piece (edge): a, b = its nodes, len, dx, dy = direction, lanes = metres right of the middle as a share of the half width, the outer
 -- lane first, two = traffic comes the other way on it, back = the same road the other way, limit in m/s
+-- The points of the map lie on the real road, and between them it bends: so a piece is a curve and no straight line. ma, mb = how far it turns away
+-- from the straight line at its start and its end (tangent, to the right), va, vb = how fast its bend can be taken there. nil = straight. See Roads:curve()
 
 local M = {}
 
@@ -13,6 +15,10 @@ local DRIVABLE = 0.55 -- below this it is a dirt track
 local NARROW = 1.9    -- m, half the width: no civilian goes down there
 local NARROW_ONE = 1.4 -- the same for a one-way road, but only where a road would just end without it: many slip roads are drawn 3 to 3.7 m wide
 local GRIP = 3        -- m/s2: how hard civilians take a bend
+local THROUGH = 0.95  -- rad: up to here two pieces are one road that bends, more is a turn. At a junction less
+local THROUGH_JUNCTION = 0.6
+local ARC, ALONE = 1.6, 0.3 -- m a piece may bulge out where the road bends on in the same direction at both ends, and where it does not
+local SHORT = 0.35    -- m a car may cut a kink
 
 local Roads = {}
 Roads.__index = Roads
@@ -85,6 +91,7 @@ function Roads:build(count)
       self:cutDeadEnds()
       self:joinJunctions()
       self:findTraps()
+      self:curve()
       self.thin = nil
       self.ready, self.at, self.graph = true, nil, nil
       return true
@@ -282,6 +289,81 @@ function Roads:joinJunctions()
   end
 end
 
+-- The curve of every piece. The map has points on its roads, by hand every 20 to 60 m in town, closer where the game took them from its own drawn curves.
+-- Straight from point to point the cars drove like on rails with kinks and braked at each of them. So: which two pieces at a point are one road? How that
+-- road turns there is shared between the two, like on a circle through the three points, but a long straight piece stays straight.
+function Roads:curve()
+  local arms, list = {}, {}
+  for _, e in ipairs(self.edges) do
+    if not e.back or not e.back.first then -- each road once: e, and the same thing seen from its other end
+      e.first = true
+      list[#list + 1] = e
+      for i = 1, 2 do
+        local n = i == 1 and e.a or e.b
+        local k = i == 1 and 1 or -1
+        local at = arms[n]
+        if not at then at = {} arms[n] = at end
+        at[#at + 1] = {e = e, start = i == 1, dx = e.dx * k, dy = e.dy * k, len = e.len} -- dx, dy: away from the point
+      end
+    end
+  end
+  for n, at in pairs(arms) do
+    local most = #at > 2 and THROUGH_JUNCTION or THROUGH
+    while true do
+      local best, p, q
+      for i = 1, #at do
+        for k = i + 1, #at do
+          local a, b = at[i], at[k]
+          if not a.with and not b.with then
+            local along = -(a.dx * b.dx + a.dy * b.dy)
+            if not best or along > best then best, p, q = along, a, b end
+          end
+        end
+      end
+      if not best or best < math.cos(most) then break end
+      local turn = math.atan2(p.dx * q.dy - p.dy * q.dx, best) -- to the right, for somebody who comes in on p and goes out on q
+      p.with, q.with, p.turn = q, p, abs(turn)
+      p.sign, q.sign = turn > 0 and 1 or -1, turn > 0 and -1 or 1 -- which way the road at the point is turned away from this piece
+    end
+  end
+  local ends = {}
+  for _, at in pairs(arms) do
+    for _, p in ipairs(at) do
+      ends[p.e] = ends[p.e] or {}
+      ends[p.e][p.start and 1 or 2] = p
+    end
+  end
+  local function bent(p) return 2 * (p.turn or p.with.turn) / (p.len + p.with.len) end -- 1/m, as on a circle
+  local function onward(p) -- how much it bends at the other end of this piece, if it is the same bend there
+    local far = ends[p.e][p.start and 2 or 1]
+    return far and far.with and far.sign ~= p.sign and bent(far) or 0
+  end
+  for _, at in pairs(arms) do
+    for _, p in ipairs(at) do
+      if p.turn then
+        local short, long = p, p.with
+        if long.len < short.len then short, long = long, short end
+        local bs, bl = onward(short), onward(long)
+        local mostS, mostL = min(0.6, (bs > 0 and ARC or ALONE) * 6.75 / short.len), min(0.6, (bl > 0 and ARC or ALONE) * 6.75 / long.len)
+        local a = min(p.turn, max(bent(p), bs) * short.len / 2, mostS)
+        long.part = min(p.turn - a, mostL)
+        short.part = min(p.turn - long.part, mostS)
+      end
+    end
+  end
+  for _, e in ipairs(list) do
+    local a, b = ends[e][1], ends[e][2]
+    local ma, mb = a and a.part and a.part * a.sign or 0, b and b.part and b.part * b.sign or 0
+    if abs(ma) + abs(mb) > 0.004 then
+      e.ma, e.mb = tan(ma), tan(mb)
+      e.va, e.vb = M.bend(e, 0), M.bend(e, e.len)
+      local o = e.back
+      if o and abs(o.len - e.len) < 1 then o.ma, o.mb, o.va, o.vb = e.mb, e.ma, e.vb, e.va end
+    end
+  end
+  for _, e in ipairs(self.edges) do e.first = nil end
+end
+
 -- all pieces of road around a place, into out. They can be a little further away than reach
 function Roads:near(x, y, reach, out)
   self.stamp = self.stamp + 1
@@ -315,14 +397,77 @@ function M.lane(e, s, i) -- metres right of the middle of the road
   return lat
 end
 
+-- of a curved piece at s: how far right of the straight line it is, and how quickly it goes there. Beyond its ends it goes straight on
+local function bulge(e, s)
+  local ma, mb, len = e.ma, e.mb, e.len
+  if s <= 0 then return ma * s, ma elseif s >= len then return mb * (s - len), mb end
+  local t = s / len
+  local r = 1 - t
+  return len * t * r * (r * ma - t * mb), (r * (1 - 3 * t)) * ma + (t * (3 * t - 2)) * mb
+end
+
 function M.point(e, s, lat)
+  if e.ma then
+    local b, q = bulge(e, s)
+    local n = lat / sqrt(1 + q * q)
+    s, lat = s - q * n, b + n
+  end
   return e.x + e.dx * s + e.dy * lat, e.y + e.dy * s - e.dx * lat, e.z + e.slope * s
+end
+
+function M.dir(e, s) -- the direction of the road there
+  if not e.ma then return e.dx, e.dy end
+  local _, q = bulge(e, s)
+  local n = 1 / sqrt(1 + q * q)
+  return (e.dx + e.dy * q) * n, (e.dy - e.dx * q) * n
+end
+
+-- how straight does it go on from the end of e to the start of f? 1 = no kink at all
+function M.straight(e, f)
+  local ax, ay = M.dir(e, e.len)
+  local bx, by = M.dir(f, 0)
+  return ax * bx + ay * by
+end
+
+-- Where somebody drives on it who comes from p and goes on to f: its lane. But a short piece with more lanes than the road before or after it is only a
+-- wide place at a junction, nobody changes over there: he keeps to the line of that road
+M.WIDE = 45 -- m
+function M.line(p, e, f, s, lane)
+  local n = #e.lanes
+  s = clamp(s, 0, e.len)
+  if n > 1 and e.len < M.WIDE then
+    local a = p and p ~= e.back and #p.lanes < n and M.straight(p, e) > 0.9 and M.lane(p, p.len, min(lane, #p.lanes)) or nil
+    local b = f and f ~= e.back and #f.lanes < n and M.straight(e, f) > 0.9 and M.lane(f, 0, min(lane, #f.lanes)) or nil
+    if a or b then
+      a, b = a or b, b or a
+      return a + (b - a) * s / e.len
+    end
+  end
+  return M.lane(e, s, min(lane, n))
+end
+
+-- how fast can its bend be taken there, m/s
+function M.bend(e, s)
+  if not e.ma then return 1e3 end
+  local t = clamp(s / e.len, 0, 1)
+  local k = abs((6 * t - 4) * e.ma + (6 * t - 2) * e.mb) / e.len
+  return k > 3e-6 and sqrt(GRIP / k) or 1e3
 end
 
 -- metres along the piece and metres to the right of its middle
 function M.project(e, x, y)
   local rx, ry = x - e.x, y - e.y
-  return rx * e.dx + ry * e.dy, rx * e.dy - ry * e.dx
+  local s0, lat0 = rx * e.dx + ry * e.dy, rx * e.dy - ry * e.dx
+  if not e.ma then return s0, lat0 end
+  local s, lat = s0, lat0
+  for _ = 1, 4 do
+    local b, q = bulge(e, s)
+    local n = sqrt(1 + q * q)
+    lat = (lat0 - b) * n
+    s = s0 + lat * q / n
+    if abs(lat) > 40 then break end -- far beside the road it does not matter, and there it would not settle
+  end
+  return s, lat
 end
 
 -- Where along all roads a random metre lies. Long roads get more. from, count: only this list of pieces, or all of them
@@ -387,11 +532,11 @@ local function corner(e, f)
   if not c then c = {} e.corners = c end
   local k = c[f]
   if not k then
-    local angle = acos(clamp(e.dx * f.dx + e.dy * f.dy, -1, 1))
+    local angle = acos(clamp(M.straight(e, f), -1, 1))
     k = {cut = 0, speed = math.huge}
     if angle > 0.02 then
       local t = tan(min(angle, 2.6) / 2)
-      k.cut = min(max(9 * t, 3), e.len * 0.45, f.len * 0.45)
+      k.cut = min(max(9 * t, 3, min(20, 2 * SHORT / t)), e.len * 0.45, f.len * 0.45) -- a slight kink is rounded over a long way, it leaves the line by SHORT at most
       k.speed = max(3.5, sqrt(GRIP * k.cut / t))
     end
     c[f] = k
@@ -403,16 +548,18 @@ M.corner = corner
 local function bend(e, f, cut, t, lat)
   local x0, y0, z0 = M.point(e, e.len - cut, lat)
   local x2, y2, z2 = M.point(f, cut, lat)
+  local ex, ey = M.dir(e, e.len - cut)
+  local fx, fy = M.dir(f, cut)
   local mx, my = (x0 + x2) * 0.5, (y0 + y2) * 0.5 -- the middle point of the curve: where the two lines meet
-  local cross = e.dx * f.dy - e.dy * f.dx
-  if abs(cross) > 0.05 then
-    local u = ((x2 - x0) * f.dy - (y2 - y0) * f.dx) / cross
-    if u > 0 and u < cut * 4 then mx, my = x0 + e.dx * u, y0 + e.dy * u end
+  local cross = ex * fy - ey * fx
+  if abs(cross) > 0.004 then
+    local u = ((x2 - x0) * fy - (y2 - y0) * fx) / cross
+    if u > 0 and u < cut * 4 then mx, my = x0 + ex * u, y0 + ey * u end
   end
   local r = 1 - t
   local hx, hy = r * (mx - x0) + t * (x2 - mx), r * (my - y0) + t * (y2 - my)
   local len = sqrt(hx * hx + hy * hy)
-  if len < 1e-4 then hx, hy, len = e.dx, e.dy, 1 end
+  if len < 1e-4 then hx, hy, len = ex, ey, 1 end
   return r * r * x0 + 2 * r * t * mx + t * t * x2, r * r * y0 + 2 * r * t * my + t * t * y2, z0 + (z2 - z0) * t, hx / len, hy / len
 end
 
@@ -445,7 +592,7 @@ function M.pose(before, e, after, s, lat)
     if cut > 0 and s < cut then return bend(before, e, cut, max(0, (s + cut) / (2 * cut)), lat) end
   end
   local x, y, z = M.point(e, s, lat)
-  return x, y, z, e.dx, e.dy
+  return x, y, z, M.dir(e, s)
 end
 
 -- where to go at the end of a piece. Mostly straight on, never back, and dead ends only when there is nothing else

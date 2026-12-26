@@ -138,8 +138,22 @@ function M.status(i)
   local part = (i.giveUp or 0) > 0 and clamp((i.lostFor or 0) / i.giveUp, 0, 1) or 0
   if i.lost then return part > 0.6 and 'cooldown' or 'searching' end
   if (i.tip or 0) > 0 then return 'spotted' end
-  if (i.unseen or 0) > 1.8 then return 'losing' end
+  if (i.unseen or 0) > 1.2 then return 'losing' end
   return 'pursuit'
+end
+
+-- How far it is with getting away: 0 to 1, and s left. It begins with the first moment out of sight. First they keep the trail, then they search; what is not
+-- worth that they drop earlier, after dropAt s (lib/law.lua). Whichever comes first counts, so the bar is full when it is over
+function M.escape(i)
+  if not i.giveUp or i.giveUp <= 0 or i.caught or i.fled == false then return 0, 0 end
+  local trail, unseen = i.trail or 0, i.unseen or 0
+  local all = trail + i.giveUp
+  local searched = i.lost or (i.lostFor or 0) > 0 or (i.tip or 0) > 0
+  local gone = (searched and trail or min(unseen, trail)) + (i.lostFor or 0)
+  local part, left = clamp(gone / all, 0, 1), max(0, all - gone)
+  local drop = i.dropAt
+  if drop and drop > 0 and drop - unseen < left then part, left = max(part, clamp(unseen / drop, 0, 1)), max(0, drop - unseen) end
+  return part, left
 end
 
 local function heatPart(h, levels) -- how far it is to the next level, 0..1
@@ -256,9 +270,10 @@ function Feed:build(i)
   else o.heat = nil end
 
   o.bust = i.caught and 1 or round(clamp(whole(i.arrest), 0, 1), 1000)
-  local searching = o.st == 'searching' or o.st == 'cooldown' or o.st == 'spotted' and (i.lostFor or 0) > 0
-  o.esc = searching and (i.giveUp or 0) > 0 and round(clamp((i.lostFor or 0) / i.giveUp, 0, 1), 1000) or 0
-  o.escIn = searching and (i.giveUp or 0) > 0 and max(0, floor(i.giveUp - (i.lostFor or 0) + 0.99)) or nil
+  local part, left = M.escape(i)
+  local away = (o.st == 'losing' or o.st == 'searching' or o.st == 'cooldown' or o.st == 'spotted') and part > 0
+  o.esc = away and round(part, 1000) or 0
+  o.escIn = away and max(0, floor(left + 0.99)) or nil
 
   -- hide and seek: where they look, and how close somebody is to finding the suspect
   local q = i.search

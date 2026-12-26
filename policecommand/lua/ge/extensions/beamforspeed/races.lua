@@ -13,6 +13,7 @@ local rules = require('/lua/ge/extensions/beamforspeed/lib/raceRules')
 local routes = require('/lua/ge/extensions/beamforspeed/lib/raceRoute')
 local pilots = require('/lua/ge/extensions/beamforspeed/lib/racePilot')
 local gate = require('/lua/ge/extensions/beamforspeed/finishline')
+local wayline = require('/lua/ge/extensions/beamforspeed/wayline')
 local cards = require('/lua/ge/extensions/beamforspeed/carcard')
 local drives = require('/lua/ge/extensions/beamforspeed/telemetry')
 
@@ -78,7 +79,10 @@ local function note(...) -- the log of the game: the next drive has to tell what
 end
 
 local function say(text, tone) if o and o.say then safely('say', o.say, text, tone) end end
-local function guide(x, y, z, name, via) if o and o.guide then safely('guide', o.guide, x, y, z, name, via) end end
+local function guide(x, y, z, name, via, on)
+  if not x then safely('the arrows on the road', wayline.hide) end
+  if o and o.guide then safely('guide', o.guide, x, y, z, name, via, on) end
+end
 local function busy(name) if o and o.busy then return safely('busy', o.busy, name) end return true end
 
 -- the traffic leaves this driver alone: he does not pull over, his car stays real. nil: nobody any more
@@ -116,6 +120,21 @@ end
 -- The rival's car
 ---------------------------------------------------------------------------------------------------
 
+-- The game's place of a car is a point somewhere in it: on the pickup 1 m in front of the middle and 0.6 m left of it. Who measures gaps
+-- or looks who is over the line first needs the middle
+local function middle(id, x, y)
+  local t = o and o.traffic
+  if t and t.middle then return t.middle(id, x, y) end
+  return x, y
+end
+local meSeen, meReal = {}, nil
+setmetatable(meSeen, {__index = function(_, k) return meReal and meReal[k] end})
+local function seen(me) -- the player with the middle of his car as his place
+  meReal = me
+  meSeen.x, meSeen.y = middle(me.id, me.x, me.y)
+  return meSeen
+end
+
 -- where it is now, into race.his. false = it is gone
 local argW, argDt
 local function lookAtHim()
@@ -123,7 +142,8 @@ local function lookAtHim()
   if not data then return false end
   local d = data.dirVec
   local flat = max(0.01, sqrt(d.x * d.x + d.y * d.y))
-  h.id, h.x, h.y, h.z, h.dx, h.dy = race.id, data.pos.x, data.pos.y, data.pos.z, d.x / flat, d.y / flat
+  h.id, h.z, h.dx, h.dy = race.id, data.pos.z, d.x / flat, d.y / flat
+  h.x, h.y = middle(race.id, data.pos.x, data.pos.y)
   h.speed = data.vel.x * h.dx + data.vel.y * h.dy
   h.side = data.vel.x * h.dy - data.vel.y * h.dx
   h.slide = h.speed > 4 and math.atan2(h.side, h.speed) or 0
@@ -377,7 +397,14 @@ local function showGoal() -- directions to the next checkpoint or the finish
   local x, y, z = track:at(s, 0)
   race.target = {x = x, y = y, z = z, name = name, s = s}
   race.nearest, race.guided = huge, true
-  guide(x, y, z, name, safely('the way there', sameWay, track, race.sMe or 0, s))
+  local on -- and how it goes on after that, up to the finish
+  if track.goalS and track.goalS > s + 20 then
+    on = safely('the way after it', sameWay, track, s, track.goalS) or {}
+    local gx, gy, gz = track:at(track.goalS, 0)
+    on[#on + 1] = {gx, gy, gz}
+  end
+  guide(x, y, z, name, safely('the way there', sameWay, track, race.sMe or 0, s), on)
+  safely('the arrows on the road', wayline.show, track, s, track.goalS)
 end
 
 local askIn, STRENGTH = 0, "local p = 0 for _, e in pairs(powertrain and powertrain.getDevicesByCategory('engine') or {}) do p = p + (e.maxPower or 0) end local ok, s = pcall(function() return obj:calcBeamStats() end) " ..
@@ -620,26 +647,56 @@ end
 -- where the player is in the race, into race.state
 -- What is beside the road in front of him: flat and empty, or a ditch, a pole, a rail? A few rays per order, on both sides
 local LOOK, VERGE = 220, 1.9 -- m ahead, and m he may use there
+local KERB, AIR = 0.1, 0.3 -- m: more from one foot to the next is a kerb and not flat ground. And m he keeps to a wall or a rail beside the road
+local function groundAt(x, y, z) eye:set(x, y, z + 1.5) return castRayStatic(eye, down, 5) end -- m below the eye
+-- m from the edge of the road to a wall or a rail, below 0 when it stands inside the edge the map gives: some bridges are narrower than their road
+local function wall(r, s, side)
+  local half = r:halfAt(s)
+  local inner = max(0, half - 2.4)
+  local x, y, z, dx, dy = r:at(s, inner * side)
+  local wx, wy = dy * side, -dx * side -- away from the road
+  local g0 = groundAt(x, y, z)
+  if g0 > 4 then return VERGE + AIR end
+  local out = half - inner
+  local rise = (g0 - groundAt(x + wx * (out - 0.2), y + wy * (out - 0.2), z)) / (out - 0.2) -- the road leans in a bend: look along it
+  if abs(rise) > 0.15 then rise = 0 end
+  local long, room = sqrt(1 + rise * rise), VERGE + AIR
+  local len = (out + VERGE + AIR) * long
+  ray_:set(wx / long, wy / long, rise / long)
+  for h = 0.35, 0.75, 0.4 do
+    eye:set(x, y, z + 1.5 - g0 + h)
+    local d = castRayStatic(eye, ray_, len)
+    if d < len - 0.01 then room = min(room, d / long - out) end
+  end
+  return room
+end
 local function verge(r, i, side) -- from point i to i + 2, 6 m
   local s = (i - 1) * 3
   local half = r:halfAt(s)
+  local room = min(wall(r, s, side), wall(r, s + 3, side))
+  if room < AIR + 0.35 then return max(min(room, 0), -max(0, half - 1.15)) end -- on the road itself he keeps his air to the edge anyway
   local x, y, z, dx, dy = r:at(s, half * side)
-  local wx, wy = dy * side, -dx * side -- away from the road
+  local wx, wy = dy * side, -dx * side
   local x2, y2 = r:at(s + 6, r:halfAt(s + 6) * side)
   local len = max(0.1, sqrt((x2 - x) ^ 2 + (y2 - y) ^ 2))
-  eye:set(x - wx * 0.5, y - wy * 0.5, z + 1.5)
-  local ground = castRayStatic(eye, down, 4)
+  local ground = groundAt(x - wx * 0.5, y - wy * 0.5, z)
   if ground > 3.5 then return 0 end
-  for k = 1, 2 do
-    eye:set(x + wx * k * 1.05, y + wy * k * 1.05, z + 1.5)
-    if abs(castRayStatic(eye, down, 4) - ground) > 0.16 + 0.14 * k then return 0 end
+  for n = 0, 3, 3 do -- a kerb, a ditch? Every 35 cm, at two places
+    local xn, yn = x + (x2 - x) * n / 6, y + (y2 - y) * n / 6
+    local last = groundAt(xn - wx * 0.35, yn - wy * 0.35, z)
+    local first = last
+    for k = 0, 6 do
+      local g = groundAt(xn + wx * k * 0.35, yn + wy * k * 0.35, z)
+      if abs(g - last) > KERB or abs(g - first) > 0.16 + 0.05 * k then return 0 end
+      last = g
+    end
   end
   ray_:set((x2 - x) / len, (y2 - y) / len, 0)
   for k = 0, 2 do
     eye:set(x + wx * k * 1.05, y + wy * k * 1.05, z + 2.1 - ground)
     if castRayStatic(eye, ray_, len + 1) < len + 0.9 then return 0 end
   end
-  return VERGE
+  return min(VERGE, room - AIR)
 end
 local function lookBeside()
   local r, s = race.way, race.pilot.s
@@ -649,8 +706,7 @@ local function lookBeside()
     if i > #r.half - 2 or i * 3 > s + LOOK then break end
     for side = -1, 1, 2 do
       local v = safely('looking beside the road', verge, r, i, side) or 0
-      local t = side < 0 and r.verge1 or r.verge2
-      t[i], t[i + 1] = v, v
+      r:learn(i, side, v)
     end
     i = i + 2
   end
@@ -658,7 +714,7 @@ local function lookBeside()
 end
 
 local function measure(W, dt)
-  local me, h, st, track, way = W.me, race.his, race.state, race.track, race.way
+  local me, h, st, track, way = seen(W.me), race.his, race.state, race.track, race.way
   local s, l = track:place(me.x, me.y, race.sMe, 80 + me.speed * 2)
   if not s then s, l = track:place(me.x, me.y) end
   local onTrack = s and abs(l) < track:halfAt(s) + 14
@@ -792,7 +848,7 @@ local function driveHim(W, dt) -- one order for the rival
   end
   if W.chase and W.chase.on and race.phase == 'race' then steer.lead = 0 end -- now he only wants to be gone
   lookBeside()
-  local cmd = pilots.drive(race.pilot, way, h, everybody(W), me, steer, dt)
+  local cmd = pilots.drive(race.pilot, way, h, everybody(W), me and seen(me), steer, dt)
   if cmd then order(cmd) end
   local told = race.pilot.events -- one line for everybody he went past, and how it ended
   for i = 1, #told do note('%.0f s: he %s', race.time, told[i]) told[i] = nil end
@@ -1131,6 +1187,7 @@ local function run(W, dt)
     end
   end
   safely('the finish line', gate.update, me.x, me.y)
+  safely('the arrows on the road', wayline.update, race.track, race.sMe)
   driveHim(W, tick)
   report(W, tick)
   st.reset, st.busted = jumped or nil, race.busted or W.chase and W.chase.caught or nil
@@ -1448,6 +1505,7 @@ function M.interested() return interest.on and interest.key or false end
 
 function M.draw(dtReal)
   local W, card = argW, nil
+  if race then safely('the arrows on the road', wayline.draw) end
   local ready = o and W and W.me and W.me.id and W.me.x and not (W.chase and W.chase.on)
   local near = ready and not race and follow.near and follow.car or nil
   local key = near and (follow.key or near.key) or nil -- after a race he is a car of the traffic again: the key is new, or not there yet

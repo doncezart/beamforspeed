@@ -83,7 +83,7 @@ run(3000, () => { big.feed(quiet()); big.car(msg({})) })
   run(7000, () => { big.feed(quiet()); big.car(msg({ event: ev })) }); const T = big.info().top.event; check(!words("event").includes("You are driving") && T[1] - T[0] < 40, "after some seconds only the line: " + words("event"))
   run(900, () => { big.feed(quiet()); big.car(msg({ event: { ...ev, text: "Thank you!" }, alert: { n: 51, text: "Thank you!" } })) }); check(!big.info().top.alert, "not said twice")
   run(900, () => { big.feed(quiet()); big.car(msg({})) }); check(!big.info().top.event, "over: away")
-  big.car(msg({ alert: { n: 52, kind: "event", title: "Breakdown", text: "You can push it" } })); run(1700, () => big.feed(quiet())); const was = big.info().top.alert; run(700, () => { big.feed(quiet()); big.car(msg({ passed: true })) }); check(was && !big.info().top.alert, "whoever drives on has no words about it left") }
+  big.car(msg({ alert: { n: 52, kind: "event", title: "Breakdown", text: "You can push it" } })); run(1700, () => big.feed(quiet())); const was = big.info().top.alert; run(700, () => { big.feed(quiet()); big.car(msg({ passed: true })) }); const still = big.info().top.alert; run(9000, () => { big.feed(quiet()); big.car(msg({})) }); check(was && still && !big.info().top.alert, "whoever drives on may still read it to the end, then it goes") }
 console.log("The interceptor")
 const names = () => made.filter(e => !e.part).map(e => e.calls.filter(c => c[0] === "fillText").map(c => c[1]).join("")).join("|")
 run(6000, () => big.feed(quiet()))

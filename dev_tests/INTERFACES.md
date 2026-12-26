@@ -165,7 +165,7 @@ Plain rules, no game calls. `law.new(random)`, `law.update(l, W, dt)` -> list of
 - `detector` = {kind = 'laser' | 'patrol', level = 0..1 (1 = right there), left = seconds until he comes after you or nil, speed = km/h now, limit = km/h, text = short} or nil (POLICE sends, DISPLAY draws; the beeps are played by POLICE)
 - `stop` keeps its fields and gets `phase` = 'ask' (just now, in the middle) | 'aside' (he drives on: small, at the edge) (POLICE sends when known; DISPLAY may do it by time and speed alone)
 - `target` = card of a money transport the player is near: {name, tier, tiers, reward = {lo, hi}, guards = text, armour = 0..1, heat, how = short text, near = 0..1} or nil (main sends, DISPLAY draws)
-- `event.part` of a robbery is how much of its armour is LEFT, `event.partName` = 'Armour' (main)
+- `event.part` of a robbery is how much of the truck is LEFT, `event.partName` = 'Condition' (main)
 - `card` positions of the panels above the cars: sent by `carcard.lua` with the pose of every picture (DISPLAY on both sides)
 
 **Display, as built (Round W)**
@@ -197,7 +197,7 @@ Plain rules, no game calls. `law.new(random)`, `law.update(l, W, dt)` -> list of
 
 - hud.event {title, text, info, left, part, x, y}: drawn by PoliceChaseHud (drawEvent), one line top centre, info for 8 s. No card in BeamForSpeedHud any more.
 - hud.passed = true: the player has driven on, the words of the offer go. hud.beeps = 0..1: the detector beeps for a patrol, its sign flashes.
-- hud.detector only while a speed gun measures (kind laser). Sounds detector_beep, detector_laser, detector_tone.
+- hud.detector only while a speed gun measures (kind laser). Sound: detector_laser.
 - After the arrest boxTest sends the idle display at once (try.busted and hud.always), so the game's own gauges do not come up.
 - pursuit.lua learns `answers` (how much steering this car needs), racers only.
 
@@ -227,7 +227,15 @@ Plain rules, no game calls. `law.new(random)`, `law.update(l, W, dt)` -> list of
 
 ## Round AD
 
-- Radar: detector_beep, detector_laser and detector_tone: 1.0 down to 0.15 s, then the steady tone. Panel still only for a real speed gun.
+- Radar: one sound, detector_laser, from every 1.0 s far away to every 0.24 s close by. No steady tone. Panel still only for a real speed gun.
 - The racer swung from side to side at 2 Hz (48 % of one recorded race): Round AC's `learn = 3`, `late = 0.25`, `near = 1` together with the driver's own correction in pursuit.lua steerFast. Now late 0.1, near 0.25, learn 0.5 from what was missing over 0.5 s (`calm`, `p.lack`).
 - The gas: bend load is judged without the wobble of the car, only when it wobbles (`shaky` in racer.lua feet() and pursuit.lua follow(), racers only). Always judging it so made him 7 km/h slower.
 - race_drive_test.lua: DEAD = dead time at the wheel in s. The car as it is in the game: STEER=.45 DEAD=.08 LATE=.15 (LATE=.25 alone hides swinging). Check also .06/.08/.8, .1/.15/.65, .14/.12/.5. Output has wag (swinging) and coast / lifts (gas).
+
+## What a patrol sees, jams (Round AG)
+- `law.faces(c, x, y)`: patrols only see in front of them (`M.fan(c)`: FAN driving, FAN_STILL standing, half angles in rad), and all round within `M.NEAR` m. Marks of kind 'patrol' carry `h, fan, near` for the display.
+- `policecommand_boxTest.freed()`: the busted page is closed, so the arrest ends now and does not wait for its own time.
+- `law.letGo(l)`: the peace after busted ends early in `touch()`: one hit of M.RAMS or two of M.SHOVES on a police car.
+- `Mind:roll(d)`: a real car that gave up (`Mind:pinned`) rolls to the edge. traffic.lua `drive()` gives it the speed. `d.tryAgain`: then it drives on if it can.
+- `Mind:across`: `stands` = somebody who waits on another road with his body in our way. Real cars only.
+- driverCore.lua `offTheRoad(e, cmd, v)`: a police car beside the road at speed slows down, unless it shall go there.

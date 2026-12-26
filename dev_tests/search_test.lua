@@ -271,6 +271,27 @@ do -- nobody is arrested by a car that does not see it
   w.S.patrol.clear = function() return false end; run(w, 12); check('no arrest through a wall', w.team.arrest.meter == 0 and not w.team.caught)
 end
 
+do -- patrols of the ordinary traffic that only pass by: they have eyes as well
+  local function pass(o) -- one comes the other way, 8 m beside him, and drives on. o: speed of the patrol and of him, open = nothing in between
+    local s = Search.new(math.random, function() return o.open ~= false end)
+    local sus = {x = 0, y = 0, z = 0, dx = 0, dy = 1, speed = o.me or 0}
+    s:start({x = 0, y = -400, z = 0, dx = 0, dy = 1, speed = 0}, o.level or 2, net)
+    local c = {key = 'p1', patrol = o.patrol ~= false, x = o.side or 8, y = 250, z = o.z or 0, dx = 0, dy = -1}
+    local others = {{key = 'u1', patrol = false, x = 900, y = 900, z = 0, dx = 1, dy = 0}, c}
+    for i = 1, 20 * 30 do
+      c.y, sus.y = c.y - (o.speed or 14) / 20, sus.y + (o.me or 0) / 20
+      if s:update(0.05, sus, {}, {level = o.level or 2, net = net, hideout = o.hideout, off = o.off, others = others}) then return i / 20, s.view.by and s.view.by.key end
+    end
+  end
+  local t, by = pass({}) check('a patrol that passes by sees him', t and by == 'p1', t)
+  check('also when he drives past it fast', pass({me = 40}))
+  check('not through a wall', not pass({open = false}))
+  check('not from the bridge above', not pass({z = 20}))
+  check('not from two streets away', not pass({side = 170}))
+  check('a car of the chase is not counted twice', not pass({patrol = false}))
+  check('off the road in a hideout, 45 m away: it drives by', not pass({side = 45, off = true, hideout = true}))
+end
+
 ---------------------------------------------------------------------------------------------------
 print('-- a real map, cars that run along their line like on rails')
 do

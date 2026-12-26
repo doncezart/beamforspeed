@@ -723,7 +723,8 @@ function hud.send(dtReal, paused)
   i.damageStart = hud.damageStart
   i.heat, i.levels, i.names = chase.heat, heats.LEVELS, heats.NAMES
   i.unseen, i.lost, i.tip, i.lostFor = chase.unseen, chase.lost and (chase.tip or 0) <= 0, chase.tip, try.lostFor
-  i.trail, i.giveUp = chase.heat and heats.SEARCH[chase.heat.level].trail or nil, chase.heat and heats.giveUp(chase.heat) or nil
+  i.dropAt = chase.dropAt
+  i.trail, i.giveUp = chase.heat and hud.trail() or nil, chase.heat and heats.giveUp(chase.heat) or nil
   i.search, i.lookout = chase.search, chase.lookout
   i.fled, i.caught, i.arrest = team.fled and true or false, team.caught and true or false, team.arrest.meter
   i.gadgets, i.air = chase.gadgets, helicopter.active() and helicopter.state() or nil
@@ -1257,8 +1258,12 @@ local function updateGadgets(vx, vy, dir, dt, dtReal)
 end
 
 -- The beginning of a chase out of the traffic. turns: s the first ones have to turn round and get going, so long they know where it drives. sees: m a car behind it
--- sees ahead at first. trail, time: s out of sight until it counts as lost, for the first s of the chase
-hud.FIRST = {turns = 25, sees = 430, trail = 14, time = 45}
+-- sees ahead at first. grace: s they still count as seeing it while they turn round, and no longer. trail, time: s out of sight until it counts as lost, for the first s of the chase
+hud.FIRST = {turns = 25, sees = 430, trail = 14, time = 45, grace = 4}
+function hud.trail() -- s they keep the trail without seeing it
+  local t = heats.SEARCH[chase.heat.level].trail
+  return try.time < hud.FIRST.time and math.max(hud.FIRST.trail, t) or t
+end
 -- Heat, line of sight and what kind of cars are needed
 local seenTimer, seenNext, heatTimer = 0, 0, 0
 local function updateHeat(active, vx, vy, dt)
@@ -1301,7 +1306,16 @@ local function updateHeat(active, vx, vy, dt)
       end
     end
   end
-  if chase.unseen == 0 and not chase.patrols then chase.met = true elseif chase.patrols and not chase.met and try.time < hud.FIRST.turns then chase.unseen = 0 end -- the first ones are still on their way and know where to go
+  if seenTimer == 0.12 and chase.unseen > 1.5 and not chase.lost and chase.others and chase.others[1] then -- they have lost it, and a patrol comes the other way
+    chase.otherNext = (chase.otherNext or 0) % #chase.others + 1
+    local c = chase.others[chase.otherNext]
+    local rx, ry = suspect.x - c.x, suspect.y - c.y
+    local dist = math.sqrt(rx * rx + ry * ry)
+    if c.patrol and not c.out and dist < 130 and math.abs(suspect.z - c.z) < 14 and (dist < 35 or rx * c.dx + ry * c.dy > 0.6 * dist)
+      and hud.sight.game():sees(c.x, c.y, c.z, suspect.x, suspect.y, suspect.z) then chase.unseen, chase.eyes, chase.passer = 0, 0, c.key end
+  end
+  if chase.unseen == 0 and not chase.patrols then chase.met = true
+  elseif chase.patrols and not chase.met and try.time < hud.FIRST.turns and chase.eyes < hud.FIRST.grace then chase.unseen = 0 end -- the first ones have to turn round, they have just seen where it went
   if not team.fled then chase.unseen, chase.eyes = 0, 0 end
   chase.airSees = false
   updateAir(dt)
@@ -1315,9 +1329,13 @@ local function updateHeat(active, vx, vy, dt)
   if chase.lost then
     local touched = false
     for _, u in ipairs(active) do touched = touched or try.touching[u.id] end
-    if patrol:update(dt, suspect, active, {level = heat.level, net = net, hideout = chase.hideout > 1, off = tracker.wayOff, air = chase.airSees, touched = touched}) then chase.unseen, chase.eyes = 0, 0 end
+    if patrol:update(dt, suspect, active, {level = heat.level, net = net, hideout = chase.hideout > 1, off = tracker.wayOff, air = chase.airSees, touched = touched, others = chase.others}) then
+      chase.unseen, chase.eyes = 0, 0
+      local by = patrol.view.by
+      if by and by.patrol then chase.passer = by.key end -- a patrol of the traffic has found it: it comes along, see life.lua
+    end
   end
-  local lost = chase.unseen > (try.time < hud.FIRST.time and math.max(hud.FIRST.trail, search.trail) or search.trail)
+  local lost = chase.unseen > hud.trail()
   if not lost then chase.tip, chase.callIn = 0, search.call
   else
     chase.tip = math.max(0, (chase.tip or 0) - dt)
@@ -1661,11 +1679,13 @@ local function updateRun(dtReal, dtSim)
   updateVoices(dtReal)
   if mode == 'player' then safely('The warning sounds', hud.warn, dtSim) end
   history.update(past, dtSim, team.caught and 'caught' or team.play, units, suspect.speed)
-  if aimsPtr[0] then minds.drawWorld(view()) end
+  local road = beamforspeed_main and beamforspeed_main.roadView
+  if road and road.isOn() then minds.drawWorld(view(), true) elseif aimsPtr[0] and not beamforspeed_main then minds.drawWorld(view()) end
   if team.caught and not try.caughtAt then try.caughtAt = try.time end
   if mode ~= 'auto' then team.final = true end -- arrested is arrested: driving off again does not start it anew
   if mode == 'player' and try.caughtAt then
-    if not try.busted and try.time - try.caughtAt > 1.5 then
+    if try.freed then return stop('Busted.')
+    elseif not try.busted and try.time - try.caughtAt > 1.5 then
       hud.stop('busted')
       try.busted = true
     elseif try.time - try.caughtAt > 9 then return stop('Busted.') end
@@ -1744,7 +1764,10 @@ local function drawWindow()
     im.Checkbox('Mark the spot each car is going for', spotsPtr)
     im.Checkbox('Window: what the police think', policeMindPtr)
     im.Checkbox('Window: what the suspect thinks', suspectMindPtr)
-    im.Checkbox('Show on the road where everybody wants to go', aimsPtr)
+    if beamforspeed_main and beamforspeed_main.toggleRoadView then -- one and the same as Shift+K. This one alone showed the police in a chase and otherwise nothing
+      aimsPtr[0] = beamforspeed_main.roadView ~= nil and beamforspeed_main.roadView.isOn()
+      if im.Checkbox('Show the roads and where everybody wants to go (Shift+K)', aimsPtr) then beamforspeed_main.toggleRoadView() end
+    else im.Checkbox('Show where the police want to go in a chase', aimsPtr) end
     im.Checkbox('Police radio voices', voicesPtr)
     if voicesPtr[0] then im.TextWrapped('Too loud or too quiet? Game options, Audio, Intercom.') end
     if state == 'idle' and im.Button('Play a voice clip') then playNextClip() end
@@ -1941,6 +1964,7 @@ end
 M.getChase = function() return chase, desk, team end
 M.fewer = function(n) chase.fewer = n and n > 0 and n or nil end -- so many police cars less than planned: the computer cannot keep up
 M.stop = stop
+M.freed = function() if state == 'run' and mode == 'player' and try and team and team.caught then try.freed = true end end -- he has closed the page after an arrest
 M.getResults = function() return results end
 M.getState = function() return state, message end
 -- for Beam for Speed (beamforspeed/main.lua)
@@ -1972,6 +1996,14 @@ M.allBack = function() -- everybody into the garage, wherever they are
   for _, id in ipairs(ids) do desk:takeBack(id) end
 end
 M.place = function(id, ...) if getObjectByID(id) then placeCar(id, ...) end end
+-- Police cars that only pass by have eyes too. list: {key, x, y, z, dx, dy, patrol = true}, the same table every time. Returns the key of the one that has
+-- just found it, once: whoever keeps the traffic lets it join
+M.others = function(list)
+  chase.others = list
+  local key = chase.passer
+  chase.passer = nil
+  return key
+end
 M.standDown = function() if state == 'run' and mode == 'player' and not team.caught then stop('You got away!') end end -- not worth it any more
 -- Everything a chase has changed on this car goes back: pedals, parking brake, gearbox, engine, lights. For whoever drives it from now on
 M.release = function(id)

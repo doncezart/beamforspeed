@@ -53,6 +53,7 @@ Paths after `Code:` start in `policecommand/lua/`, or in `policecommand/` when t
   - [Hits and knocking out a crew](#hits-and-knocking-out-a-crew)
   - [Radio](#radio)
   - [Debug windows](#debug-windows)
+  - [Road view](#road-view)
   - [Computer suspect for tests](#computer-suspect-for-tests)
   - [All abilities](#all-abilities)
 - [The player: driving, powers, money, garages, screens](#the-player-driving-powers-money-garages-screens)
@@ -79,7 +80,7 @@ Paths after `Code:` start in `policecommand/lua/`, or in `policecommand/` when t
 - [Street races](#street-races)
   - [The racers in the traffic](#the-racers-in-the-traffic)
   - [Finding a racer](#finding-a-racer)
-  - [The card beside his car](#the-card-beside-his-car)
+  - [The card above the car](#the-card-above-the-car)
   - [Asking for a race](#asking-for-a-race)
   - [From yes to the start](#from-yes-to-the-start)
   - [All race kinds](#all-race-kinds)
@@ -200,12 +201,13 @@ Heat is a level from 1 to 10. It decides how many police cars come, which cars t
 | With full physics at the same time | 3 (cars of the police garage, lent to the traffic) |
 | Next patrol near you after the last one left | 15 to 60 s, shorter by 7 % per car heat level |
 | Chance that a second one comes along | 25 %, plus 5 % per car heat level. It stays 350 m from the first |
-| How far a patrol sees | 100 m in every direction, plus 6 m per car heat level |
+| How far a patrol sees | 100 m, plus 6 m per car heat level |
+| Where a patrol looks | Driving: 69° to each side of its nose. Standing: 100° to each side. Closer than 22 m it notices you all round |
 | Height difference | At most 12 m |
 | Line of sight | Needed. Walls and hills block it. A patrol under a bridge does not see who drives over it, and the other way round |
 | A patrol that is busy or has its siren on | Only notices offences with weight 3 or more, within 50 m |
 
-- The circle around a patrol on the map is this range.
+- The fan in front of a patrol on the map is what it sees. The small circle around it is the 22 m.
 - You get a risk warning from 120 m, or 6 s of travel, outside the circle.
 - An offence that lasts (speeding, wrong side) is noticed as soon as a patrol looks. They look every 0.2 s.
 - An offence of one moment (red light, crash) is still seen by somebody who looks within 0.7 s.
@@ -320,16 +322,16 @@ Somebody called, but no patrol saw you. One or two patrols look for your car aro
 
 | Rule | Value |
 |---|---|
-| First one | After 70 to 160 s |
-| Next ones | Every 240 to 480 s |
+| First one | After 45 to 90 s |
+| Next ones | Every 90 to 180 s |
 | Needs | You drive faster than 29 km/h, no chase, no event |
-| Place | 450 to 1,100 m ahead, on the shoulder of a straight road with a limit of 70 km/h or more |
+| Place | 400 to 1,300 m ahead, on the shoulder of a road with a limit of 58 km/h or more and 100 m of straight road before it. Up to 6 places are tried at a time |
 | Car | 50 % a marked patrol, 50 % a hidden unmarked interceptor that is not on the map or the detector before it measures |
 | Measures from | 250 m, the hidden one from 150 m |
 
 1. You are too fast for 0.3 s: the laser is on you. The radar detector plays its laser sound.
 2. You have 3 s to slow down.
-3. Slow for 0.4 s: "Slow enough. The speed gun lets you go".
+3. Slow for 0.4 s: "Slow enough. You can go".
 4. Still too fast: you are caught for speeding and the car comes after you.
 
 - It loses you when it does not see you for 1.2 s (hidden: 2.5 s) or beyond 300 m. After 4 s it can measure again.
@@ -337,7 +339,7 @@ Somebody called, but no patrol saw you. One or two patrols look for your car aro
 - With its normal eyes a speed gun car ignores everything with weight 3 or less.
 - When a chase starts it becomes an ordinary patrol.
 
-Code: `ge/extensions/beamforspeed/lib/speedtrap.lua` (whole file), `ge/extensions/beamforspeed/lib/detector.lua` (M.SOUNDS)
+Code: `ge/extensions/beamforspeed/lib/speedtrap.lua` (whole file), `ge/extensions/beamforspeed/lib/detector.lua` (M.SOUND)
 
 #### Other ways to start a stop or a chase
 
@@ -381,7 +383,9 @@ Nobody touches your car. No roadblocks, spikes, rammers or helicopter.
 - The panel moves aside when you drive on faster than 32 km/h.
 - At heat 1 and 2 no car appears out of nowhere while one police car is with you. A replacement comes only from patrols within 700 m.
 - If you turn round in the road, one car parks in front of your nose without touching you.
-- **They give up** after 10 s without seeing you at heat 1 and after 20 s at heat 2, as long as the book weighs less than 6. This counts as an escape and pays like one.
+- **After busted** the police leave you alone for 10 s. The time counts from when you drive off. No patrol, speed gun or call starts a chase in it. Nothing on the display announces it.
+- **Ramming ends that peace.** One hit of 8 m/s (29 km/h) or more on a police car, or a second one of 3 m/s (11 km/h) or more, and they come after you at once.
+- **They give up** after 10 s without seeing you at heat 1 and after 20 s at heat 2, as long as the book weighs less than 6. A chase lasts at least 25 s, because the first cars have to turn round. The escape bar knows these times. This counts as an escape and pays like one.
 
 #### How it becomes a real chase
 
@@ -554,7 +558,7 @@ There is no own rule for a wrecked player car. It stands still, so the police ar
 
 #### Escape
 
-You are lost when nobody has seen you for the "trail" time. Then the escape clock runs.
+You are lost when nobody has seen you for the "trail" time. Then the escape clock runs. The escape bar shows both as one: it starts to move 1.2 s after the last police car lost sight of you, and it is full when you are away.
 
 | Heat | Trail: unseen until you are lost | Escape clock | A caller sees you every | Clock stands still after a call |
 |---|---|---|---|---|
@@ -1457,6 +1461,7 @@ A meter goes from 0 to 1. Full means the chase goes on.
 | Deep in the woods | Up to half as fast again, and they see up to 75% less far |
 | Helicopter sees you | Plus 0.8 per second. Standing 0.5, off the road 0.35 |
 
+- Patrols of the ordinary traffic that only pass by see you the same way, 0.4 times as fast when you are in a good hideout. The one that finds you joins the chase. Before the search, while the police have just lost you, they see you within 130 m in front of them.
 - Nobody sees you for 1.2 s: the meter drops by 0.18 per second.
 - Above 0.3 they got a clue. One or two cars drive to that place, and the circle moves there with a radius of 90 m. The same place is not checked again for 50 s.
 - While the meter is above 0, the clock for giving up stands still.
@@ -1719,6 +1724,31 @@ Code: `ge/extensions/policecommand/lib/voices.lua` (EVENTS, ORDERS, WORDS, Voice
 
 Code: `ge/extensions/policecommand/lib/minds.lua`
 
+### Road view
+
+`roadview.lua` draws what the traffic, the police and the racers know and want into the world. Shift+K opens it, or the button in the small window (K). It only reads and never changes anything. While it is off it costs nothing. It works while the game is paused and with the free camera: what counts is where the camera is.
+
+| Switch | What it draws |
+|---|---|
+| Roads and lanes | Edges (blue), middle (yellow), every lane with an arrow. Red lanes: nobody drives in, because nobody comes out again |
+| Coordinates, width and limit | Name, x, y, z and width at every node within 70 m. Length, width, limit and lanes of every piece |
+| Junctions | Circle, stop lines, who is in it (green lines) and who is on the way (yellow lines) |
+| Roads the traffic does not use, and why | Private, rough track, too narrow, or leads nowhere. Off at the start |
+| Size of the cars | The box the calculations use, with width and length. Also you, the police and parked cars |
+| Where they are going to drive | The way ahead with the strip each driver watches (car width plus 0.35 m on each side), the stop line, and the point a real car steers for (orange) |
+| What they do and why | Speed, wanted speed and the reason, for example "bend", "car ahead #12", "junction: no room behind it" |
+| Police | Where each unit steers, its speed and what limits it |
+| Racer | His line, the gaps between cars with their width, and his own width without mirrors |
+| Marks | A red mark where somebody braked harder than 2.2 m/s2, for 45 s |
+
+Colours of a way: green speeds up, white steady, yellow slows down, red brakes hard, blue stands.
+
+The window shows everything about the car in the middle of the picture. "Keep this car" holds on to it. Below is a list of the last hard brakings with place and reason. The same lines go into the game log, as "Road view: ...". A real car that slows down although nobody told it to is listed as "NOT TOLD TO", with the likely cause: it was hit, it has just turned from a copy into a real car, or it is the car itself: a gear change, a hill, no grip.
+
+The reasons come from `Mind:think` in `trafficmind.lua`: `d.by` is what decides the speed now, `d.v0` the speed it wants at most.
+
+Code: `ge/extensions/beamforspeed/roadview.lua`, `ge/extensions/beamforspeed/lib/trafficmind.lua` (Mind:think, lower), `ge/extensions/beamforspeed/traffic.lua` (M.inside)
+
 ### Computer suspect for tests
 
 `fugitive.lua` and the files starting with `suspect` run inside a suspect car driven by the computer. They are for test chases without a player. They do nothing in a chase against you.
@@ -1866,6 +1896,7 @@ All keys can be changed in the game's controls menu.
 | [ | `beamforspeed_nextControl` | Pick the next switch of the car |
 | ] | `beamforspeed_control` | Change the picked switch |
 | K | `beamforspeed_window` | Small window: start, leave, settings |
+| Shift+K | `beamforspeed_roadView` | Road view: draws what the traffic knows and wants, see [Road view](#road-view) |
 | none | `policecommand_toggleTestWindow` | Police test window. Needs Debug on |
 
 #### The action key
@@ -1997,7 +2028,7 @@ Short breaks of up to 0.6 s are bridged.
 | `nitro_loop`, `nitro_body` | While it pushes, from the car |
 | `nitro_end` | Only when the bar ran empty. Letting go is silent |
 | `nitro_dry` | Key pressed and nothing happens |
-| `nitro_full` | Full again after it was below 90% |
+| `nitro_full` | Full again after it was below 90%. Quiet. The display says "Nitrous recharged" |
 
 Code: `ge/extensions/beamforspeed/lib/nitrous.lua` (M.update, M.near, M.note), `vehicle/extensions/beamforspeed/car.lua`, `vehicle/extensions/beamforspeed/bottle.lua`, `vehicle/extensions/beamforspeed/shove.lua`, `ge/extensions/beamforspeed/glow.lua`, `ge/extensions/core/cameraModes/beamforspeed.lua` (WIDER, SHAKE)
 
@@ -2283,22 +2314,21 @@ Every car has the detector. It costs nothing and cannot be switched off. It is s
 
 - It answers to a patrol within 300 m that can see you and has a reason to care about you.
 - It starts after 0.3 s and stops 1 s after the reason is gone.
-- Beeps come every 1.0 s far away and every 0.15 s close by. At about 48 m and less it is a steady tone.
+- Beeps come every 1.0 s far away and speed up the closer you get, to every 0.24 s close by.
 - There is no panel. The sign of the patrol on the ring around the screen flashes red and blue.
 
 #### Speed gun
 
 The rules are in [Heat, speed gun](#speed-gun). This is what you see and hear:
 
-- Sound: two tones (`detector_laser`).
-- Panel at the top: LASER, 18 lights, your speed, the limit, the seconds left, and "Speed gun. Slow down" or "Unmarked car. Slow down".
+- Sound: the same beep, quicker the closer you get.
+- Panel at the top: LASER, 18 lights, your speed and the limit.
+  - From the moment a marked speed gun car can see you: "Speed gun ahead. Slow down". Calm, without blinking, when you are not too fast.
+  - While it measures you: red, with the seconds left, "Speed gun. Slow down" or "Unmarked car. Slow down".
+  - Afterwards it stays 2.5 s with the result: "Slow enough. You can go" or "Out of its sight".
 - The hidden car is not on the map until it measures.
 
-| Sound | Meaning |
-|---|---|
-| `detector_beep` | A patrol that cares about you |
-| `detector_tone` | It is very near |
-| `detector_laser` | A speed gun points at you |
+There is one sound for both, `detector_laser`. Only the speed gun has a panel.
 
 ### Switches of the car
 
@@ -2604,6 +2634,7 @@ The Options card is there without a running game too.
 | Many cars, also far away | Copies of cars in the distance, on or off |
 | Start a police chase | Heat 3 |
 | Start a traffic stop | Heat 1 |
+| Show what the AI thinks | The road view, on or off |
 | Leave Beam for Speed | Back to the title screen, or just off when it was started here |
 
 Code: `ge/extensions/beamforspeed/career.lua` (pausePage, M.getRun, M.setDebug, M.leave), `ge/extensions/beamforspeed/main.lua` (drawWindow), `ui-vue/mods/beamforspeedmenu/PauseCard.vue`, `KeysCard.vue` and `OptionsCard.vue` in ui/
@@ -2671,6 +2702,7 @@ Arcade and Realistic have the same race rules. Realistic blocks the game's reset
 | Small sport cars | Fill the places that are not complete cars |
 | Same car twice near you | Never |
 
+- You meet one regularly. When none was within 140 m for 25 to 55 s, one starts 330 to 700 m ahead of you, behind a house or a hill, on the road towards you. If you turn off, another one is sent. Not in a chase and not in a race.
 - When a racer comes near you, the model that has not been used for the longest time is chosen. The final car name is known when the car is near.
 - Every second complete car is picked between 0.7 and 1.6 times your hp per tonne, when your car's strength is known at loading. The others are random.
 - Small sport cars get bright paint. Complete cars keep their own livery.
@@ -2747,9 +2779,9 @@ Code: `ge/extensions/beamforspeed/traffic.lua` (RACERS, FULL, chooseModels, popu
 - Within 60 m the directions stop with "There they are. Drive beside them and tap the action key".
 - The row is off during a chase and when nobody is around.
 
-Code: `ge/extensions/beamforspeed/phone.lua` (first, AGAIN), `ge/extensions/beamforspeed/extras.lua` (M.racer)
+Code: `ge/extensions/beamforspeed/phone.lua` (first, AGAIN), `ge/extensions/beamforspeed/extras.lua` (M.racer), `ge/extensions/beamforspeed/traffic.lua` (M.watchRacers, M.MEET)
 
-### The card beside his car
+### The card above the car
 
 #### When it is there
 
@@ -2766,7 +2798,7 @@ Code: `ge/extensions/beamforspeed/phone.lua` (first, AGAIN), `ge/extensions/beam
 
 #### How it looks
 
-- A straight, half transparent panel beside the car, away from the middle of the road, with a thin line to his roof. If he is out of the picture it waits at the left or right edge with an arrow.
+- A straight, half transparent panel directly above the roof of the car, without a line. It gets smaller with the distance. If he is out of the picture it waits at the left or right edge with an arrow.
 - It is fully visible up to 18 m and fades to 60% at 45 m.
 
 #### What is on it
@@ -2936,13 +2968,15 @@ In TOP SPEED the line stands before the end of the straight, with 320 to 560 m l
 
 #### Checkpoints and finish on the screen
 
-- Directions lead along his route to the next checkpoint or the finish. You may take another road.
+- Arrows on the road lead along his route, 150 m ahead and on past the next checkpoint, up to the finish. You may take another road.
+- They lie on the smooth line of the race on the right side of the road, also round junctions. Off his route the arrows of the game lead you back.
+- The line on the small map goes on to the finish as well.
 - A white column of light, 1000 m high, stands over the next checkpoint or the finish. It fades when you are near.
 - The finish has a black and white checkered band across the road, 5 m deep, laid when you are within 350 m.
 - Over it stands a gate: two posts beside the road, a checkered beam 5.4 m above it and a sign. The gate has no collision.
 - The map shows "Rival" and the next target.
 
-Code: `ge/extensions/beamforspeed/lib/raceRoute.lua` (Net:search, Search:goal, Search:ahead, Net:route, Route:checkpoints, Net:further), `ge/extensions/beamforspeed/finishline.lua` (M.show, M.draw), `ge/extensions/beamforspeed/races.lua` (showGoal, column, sameWay)
+Code: `ge/extensions/beamforspeed/lib/raceRoute.lua` (Net:search, Search:goal, Search:ahead, Net:route, Route:checkpoints, Net:further), `ge/extensions/beamforspeed/finishline.lua` (M.show, M.draw), `ge/extensions/beamforspeed/wayline.lua` (M.places, M.update), `ge/extensions/beamforspeed/races.lua` (showGoal, column, sameWay)
 
 ### The prize
 
@@ -3087,7 +3121,7 @@ Two files with similar names are not part of this: `policecommand/lib/raceline.l
 1. The road points of the map are joined to a smooth curve with a point every 3 m.
 2. A first racing line is laid on his own side of the road, a second one over the full width.
 3. Where he can see that the other side is free, he moves over to the wide line and back before somebody comes.
-4. He may cut up to 1.1 m over the inside edge where the ground is flat. The ground beside the road is checked up to 220 m ahead.
+4. He may cut up to 1.1 m over the inside edge where the ground is flat. The ground beside the road is checked up to 220 m ahead: a kerb of more than 10 cm, a rail or a wall counts as the end of it. Before such a place he is back on the road in good time.
 5. The way he really drives is one curve that bends as little as possible, with 28 points. A new plan changes the curve, not the steering at once.
 
 #### Driver styles
@@ -3380,6 +3414,8 @@ Code: `ge/extensions/beamforspeed/traffic.lua`, `ge/extensions/beamforspeed/lib/
 
 - Each driver wanders up to 0.2 m inside the lane.
 - A driver thinks every 0.1 s within 200 m of you, every 0.2 s within 400 m, every 0.35 s beyond.
+- A real car gets a speed that goes up and down as fast as its driver wants to, at most 0.3 to 1.3 m/s away from what it drives. The game's own driver uses the full brake at 1 m/s too much, so a bigger step would be a hard stop.
+- Whoever has to stop for a light or a junction keeps it in view until he may go.
 - Helpers and fans carry a `notice` and `react` value: in the code but not used.
 
 Code: `ge/extensions/beamforspeed/lib/trafficmind.lua`
@@ -3391,6 +3427,10 @@ Code: `ge/extensions/beamforspeed/lib/trafficmind.lua`
 - Used: public roads with drivability 0.55 or better and at least 3.8 m wide. Narrow one-way slip roads from 2.8 m only where the road would otherwise be a dead end.
 - Speed limits come from the map, kept between 25 and 119 km/h. No limit on the map means 50 km/h.
 - Drivers mostly go straight on. Dead ends are chosen very rarely. Areas with no way out are avoided.
+- The map gives points on its roads. Between them the road is a smooth curve, not a straight line. A long straight piece stays straight. On East Coast USA these curves are 0.12 m away from the roads the map draws, straight lines were 0.25 m away.
+- A driver brakes for the real bend of the road, not for the angle at a point.
+- He drives through the middle of his lane over the next 8 to 22 m, so a road that gets wider for a moment does not make him swing out. A piece under 45 m with extra lanes counts as such a wide place.
+- Where two lanes become one he moves over only as far as there is room beside him.
 
 #### Traffic lights and junctions
 
@@ -3403,13 +3443,17 @@ Code: `ge/extensions/beamforspeed/lib/trafficmind.lua`
   4. Then first come, first served, with a bonus for the bigger road and a small personal patience.
 - 1 to 3 more cars of the same road may follow in a row, within 6 s.
 - Nobody enters without room to leave. After 25 s of waiting a driver alone may.
+- Every lane has its own way through a junction. Two cars whose ways cross are not let in together.
+- In front of a junction a driver also watches cars from other roads that go his way, and lets the one ahead go first.
 - A blocked driver takes another exit after 7 to 12 s, or turns away after 20 to 45 s.
 - Speed in a turn: 11 to 47 km/h. In bends: grip of 3 m/s², at least 12.6 km/h.
 
 #### Overtaking
 
 - Only wild racers and drivers in a hurry overtake moving cars. They use the next lane, or the oncoming lane when it is free and there is no bend or queue.
-- Ordinary drivers only go round things that stand still: after about 0.4 s when it is clearly parked, otherwise after 3 s. They use their own side first, then the oncoming lane when nobody comes for 60 m (35 m after 14 s of waiting).
+- Ordinary drivers only go round things that stand still. They see it up to 75 m ahead and swing round without stopping when there is room: 0.45 m between the cars, on their own side or over the middle when nobody comes. You count as standing after 1.2 s, close before a junction after 8 s.
+- How fast they pass depends on how far they still have to move over.
+- When that does not work (a queue, no room, somebody comes) they stop and wait for a gap: after about 0.4 s when it is clearly parked, otherwise after 3 s. They use their own side first, then the oncoming lane when nobody comes for 60 m (35 m after 14 s of waiting).
 - At a wreck the two directions take turns: 2 to 4 cars per side, at most 14 s, then 9 s for the other side.
 
 #### Jams
@@ -3417,7 +3461,8 @@ Code: `ge/extensions/beamforspeed/lib/trafficmind.lua`
 | Situation | What happens |
 |---|---|
 | Two cars nose to nose | One reverses up to 8 m |
-| Car is pinned | Backs off 2.5 m, twice. After more than 3 tries in 40 s it counts as a wreck |
+| Car is pinned | Backs off 2.5 m, twice. After more than 3 tries in 40 s, or when it cannot move back either, it gives up |
+| A car has given up | Hazard lights, and it rolls to the edge of the road, out of the junction. It tries to drive again up to three times, after 20, 30 and 40 s |
 | Road blocked for 6 s | The driver turns round, in several moves if needed (at most 45 s) |
 | Several cars wait for each other in a circle | One of them goes after 2.5 to 8 s |
 | Hopeless for 40 to 60 s | Moved somewhere else when nobody sees it, or when more than 700 m away |
@@ -3696,10 +3741,10 @@ A higher weight means the event is picked more often.
 | Manhunt | Police chase another car | Stop that car | $350 | On your side | 120 s | 2.5 | 420 s |
 | Drunk driver | Car that is too fast, then too slow | Box it in or ram it until the driver gives up | $250 | Take over at the end of the time | 180 s | 2 | 420 s |
 | Stolen car | A car you are asked to watch | Follow it unnoticed for 25 s | $300, or $210 if noticed | None | 150 s | 2.5 | 480 s |
-| Cash van | Security van alone | Rob it | $900 to $1,500 | Heat 2, then 3 | Police after 110 s | 1.7 | 900 s |
-| Guarded cash van | Security van and patrol car | Rob it | $1,800 to $2,800 | Heat 2, then 3, then 4 | Police after 90 s | 1.2 | 1100 s |
-| Bank convoy | Bank truck, 1 or 2 patrol cars | Rob it | $4,000 to $6,500 | Heat 3, then 4, then 5 | Police after 100 s | 0.9 | 1500 s |
-| Heavy bank convoy | Bank truck between 2 patrol cars | Rob it | $8,500 to $13,000 | Heat 5, then 6, then 7 | Police after 40 s | 0.5 | 1800 s |
+| Cash van | Security van alone | Rob it | $900 to $1,500 | Heat 3 at once | None | 1.7 | 900 s |
+| Guarded cash van | Security van and patrol car | Rob it | $1,800 to $2,800 | Heat 3 at once, then 4 | None | 1.2 | 1100 s |
+| Bank convoy | Bank truck, 1 or 2 patrol cars | Rob it | $4,000 to $6,500 | Heat 4 at once, then 5 | None | 0.9 | 1500 s |
+| Heavy bank convoy | Bank truck between 2 patrol cars | Rob it | $8,500 to $13,000 | Heat 6 at once, then 7 | None | 0.5 | 1800 s |
 | Federal convoy | Bank truck between 2 armoured 4x4 | Rob it | $18,000 to $28,000 | Heat 10 at once | None | 0.25 | 2400 s |
 
 Code: `ge/extensions/beamforspeed/lib/eventkinds.lua` (PAY), `ge/extensions/beamforspeed/lib/eventrobbery.lua` (RULES)
@@ -3819,12 +3864,8 @@ Five tiers, one set of rules. The convoy drives a real route at 90 % of the limi
 | Loot | $900 to $1,500 | $1,800 to $2,800 | $4,000 to $6,500 | $8,500 to $13,000 | $18,000 to $28,000 |
 | Guards | None | Patrol behind | Patrol behind, 35 % one in front | Patrol behind and in front | Armoured 4x4 behind and in front |
 | Armour shown on the card | 20 % | 35 % | 55 % | 75 % | 100 % |
-| Armour lost per m/s of a hit | 2.1 % | 1.8 % | 1.35 % | 1.15 % | 0.95 % |
-| Most armour lost per hit | 20 % | 17 % | 13 % | 11.5 % | 10 % |
-| Damage that uses up all armour | 45,000 | 52,000 | 90,000 | 105,000 | 125,000 |
-| Police after the alarm | 110 s | 90 s | 100 s | 40 s | At once |
-| Heat when they come | 2 | 2 | 3 | 5 | 10 |
-| Heat when it is open | 3 | 3 | 4 | 6 | 10 |
+| Damage that wrecks it | 25,000 | 30,000 | 9,000 | 12,000 | 16,000 |
+| Heat at once, when you attack it | 3 | 3 | 4 | 6 | 10 |
 | Heat when you have the money | 3 | 4 | 5 | 7 | 10 |
 | Loading time | 5 s | 6 s | 8 s | 11 s | 15 s |
 | Bags | 5 | 6 | 8 | 11 | 14 |
@@ -3837,23 +3878,26 @@ If memory allows only one armoured 4x4, a patrol car drives in front of the Fede
 | Stage | What happens | Goes on when |
 |---|---|---|
 | Drive | The convoy drives normally | Alarm: you hit the truck at over 7 km/h or a guard at over 9 km/h, or park across the road within 14 m of the standing truck for 3 s |
-| Flee | The truck flees, the guards attack you | Armour gone, driver gives up, truck on its side, or truck escapes |
-| Dying | The engine is dead, it rolls out for at most 14 s | It stands |
+| Flee | The truck flees, the guards attack you, the police are called | Truck wrecked, driver gives up, truck on its side, or truck escapes |
+| Dying | It is wrecked, it rolls out for at most 14 s | It stands |
 | Collect | The doors open, a circle of light shows where to stand | Money loaded, or you leave |
 | Carry | The money is in your car | You lose the police, or get busted |
 
-#### Breaking the armour
+#### Wrecking it
 
-- A hit counts by its speed above 5.4 km/h, times the value in the table.
-- If the truck hit you, the hit counts only 40 %.
-- Scraping and walls count through the truck's damage.
-- A broken wheel takes 12 %. A dead engine takes all of it.
-- Below 35 % armour the truck loses power.
-- After 240 s of flight the engine overheats and the armour falls by itself, all of it within 80 s.
+The bar shows the condition of the truck. It is its real damage, as the game counts it: the energy that went into bent metal.
+
+- Only hits that bend something count. After three hits without a dent a text says so.
+- The bank truck is armoured and hardly bends. A push from behind with 20 km/h does 60 damage, 43 km/h 1,200, 72 km/h 5,500. Its side at 65 km/h takes 3,300, its front at 58 km/h 6,100.
+- The van is softer: 40 at 14 km/h, 500 at 29 km/h, 11,000 to 13,000 at 50 km/h.
+- Walls and other cars it hits count the same way.
+- A broken wheel or tyre takes 15 %. A dead engine takes all of it.
+- Below 35 % it loses power.
+- After 240 s of flight the engine overheats and the condition falls by itself, all of it within 80 s.
 
 Other ways to open it:
 
-- Hold it within 16 m, below 6.5 km/h. Tier 1 to 3: 3.5 s with no armour left, 6 s with full armour. Tier 4 and 5 need up to 6.6 and 7.3 s. The driver gives up.
+- Hold it within 16 m, below 6.5 km/h. Tier 1 to 3: 3.5 s when it is almost wrecked, 6 s when it is whole. Tier 4 and 5 need up to 6.6 and 7.3 s. The driver gives up.
 - It lies on its side or roof for 1.5 s.
 
 It gets away when you are more than 380 m away for 12 s.
@@ -3874,13 +3918,12 @@ It gets away when you are more than 380 m away for 12 s.
 
 | | Patrol guard | Armoured guard |
 |---|---|---|
-| Armour lost per m/s of a hit | 3 % | 1.4 % |
-| Most per hit | 30 % | 15 % |
+| Damage that wrecks it | 60,000 | 15,000 |
 
 - They stay with the truck while it runs. Afterwards, or when they lose it by more than 110 m, they come after you.
 - Patrol guards become normal chase cars when the police arrive.
 - They give up when you are more than 260 m away for 15 s.
-- Ramming the truck or its guards is no offence. The offence "Robbery" comes when the truck is open.
+- The offence "Robbery" comes with your first hit. Ramming the truck or its guards after that is no further offence.
 
 #### The loot
 

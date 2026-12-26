@@ -148,7 +148,7 @@ function Crowd:place(x, y, lo, hi, tries, ok, near)
       local px, py, pz = roads.point(e, s, roads.lane(e, s, lane))
       local d2 = x and (px - x) ^ 2 + (py - y) ^ 2
       if (not x or d2 > lo * lo and d2 < hi * hi) and not (near and crowded(self.mind.drivers, nil, e, lane, px, py, M.SPACE))
-        and (not ok or ok(px, py, pz, e.dx, e.dy)) then return e, s, lane end
+        and (not ok or ok(px, py, pz, roads.dir(e, s))) then return e, s, lane end
     end
   end
 end
@@ -327,7 +327,7 @@ function Crowd:run(S, dt, near)
         local gone = min(20, time - (d.last or time))
         if gone > 0 and not d.held then along(self, d, gone) end
         d.x, d.y, d.z = roads.point(d.e, d.s, d.lat)
-        d.hx, d.hy = d.e.dx, d.e.dy
+        d.hx, d.hy = roads.dir(d.e, d.s)
         if d.done and free(d) then self:send(d, me) end -- its road just ends
       end
       d.last, d.held = time, nil
@@ -371,7 +371,7 @@ function Crowd:fill(S, lo, ok, near)
       local d2 = (d.x - me.x) ^ 2 + (d.y - me.y) ^ 2
       if d2 < M.WAKE * M.WAKE then
         if not free(d) then near(d, true)
-        elseif d2 < lo * lo or badPlace(d.e, d.s) or ok and not ok(d.x, d.y, d.z, d.e.dx, d.e.dy)
+        elseif d2 < lo * lo or badPlace(d.e, d.s) or ok and not ok(d.x, d.y, d.z, roads.dir(d.e, d.s))
           or crowded(mind.drivers, d, d.e, d.lane, d.x, d.y, M.SPACE) or not near(d) then self:send(d, me) end
       end
     end

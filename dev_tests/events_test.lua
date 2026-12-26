@@ -423,6 +423,12 @@ end
 -- The robbery
 ---------------------------------------------------------------------------------------------------
 
+local push = hit -- without a dent
+local function hit(d) -- a hard one: a sixth of what the car takes
+  local e for _, k in ipairs(robbery.TIERS) do e = e or running(k) end
+  local R = e and robbery.RULES[e.kind]
+  push(d, 1, R and (d.kind == 'patrol' and robbery.GUARDS.patrol.crash or (d.id == 9003 or d.id == 9004) and robbery.GUARDS.armor.crash or R.crash) / 6 + 1 or 5000)
+end
 local function truckOf(kind) return find(robbery.RULES[kind].bank and 9001 or 'lansdale_facelift_security') end
 local function meet(kind, opts)
   start(kind, opts)
@@ -430,7 +436,7 @@ local function meet(kind, opts)
   check(t and t.goal and t.v0 < LIMIT, kind .. ': it drives a route at a normal speed')
   go(t, nil, 60, 25)
   local R = robbery.RULES[kind]
-  local T = hud.target check(T and not hud.prompt and T.name == R.title and T.tier == R.tier and T.heat == (R.at or R.more or R.heat) and T.reward.hi == R.loot[2] and T.near > 0 and T.near <= 1, kind .. ': the card shows its tier and what it costs')
+  local T = hud.target check(T and not hud.prompt and T.name == R.title and T.tier == R.tier and T.heat == (R.more or R.heat) and T.reward.hi == R.loot[2] and T.near > 0 and T.near <= 1, kind .. ': the card shows its tier and what it costs')
   check(has('take the money'), kind .. ': and an alert says so')
   local m = E.marks()[1] check(m and m.name and m.name:find(R.title, 1, true), kind .. ': and it has its name on the circle')
   check(E.mayHit(t.id), kind .. ': ramming it is a robbery, no accident')
@@ -449,14 +455,14 @@ for _, kind in ipairs(robbery.TIERS) do
   local function opened(opts)
     VIEW.bags = 0
     local t = flees(opts)
-    if R.at then check(wanted[1] == 10 and (W.chase.heat == 10 or opts and opts.police == false), kind .. ': heat 10 at once')
-    else check(#wanted == 0 and hud.event and hud.event.left and hud.event.part < 1, kind .. ': no police yet, a clock and what the armour still takes') end
+    check(wanted[1] == R.at and (W.chase.heat == R.at or opts and opts.police == false) and #crimes == 1, kind .. ': the police come at once, at heat ' .. R.at)
+    check(hud.event and not hud.event.left and hud.event.partName == 'Condition', kind .. ': no clock, only how it looks')
     local hits = 1
     while phase() == 'flee' and hits < 40 do stay(t, 1) hit(t) hits = hits + 1 end
     stay(t, 3)
-    check(hits >= ({4, 4, 7, 8, 9})[R.tier] and hits < 20, kind .. ': it takes some hits: ' .. hits)
+    check(hits >= 3 and hits < 12, kind .. ': it takes some hits: ' .. hits)
     check(next(T.taken) and t.v0 == 0 and phase() == 'collect', kind .. ': broken open, it stops')
-    check(#crimes == 1 and crimes[1].kind == 'robbery' and wanted[1] == R.heat, kind .. ': now the police come, at heat ' .. R.heat)
+    check(#crimes == 1 and crimes[1].kind == 'robbery' and W.chase.heat == R.heat or opts and opts.police == false, kind .. ': one robbery, not two, at heat ' .. R.heat)
     return t
   end
   local t = opened()
@@ -491,7 +497,7 @@ for _, kind in ipairs(robbery.TIERS) do
 
   t = flees() stand(60) check(count(kind).failed == 1 and money == 0, kind .. ': it got away') clean(kind .. ', away')
   t = flees() t.stopped = true stay(t, 4) check(phase() == 'flee' and hud.event.text:find('Hold it there'), kind .. ': held for 4 s, he still tries') stay(t, 7) check(phase() == 'collect', kind .. ': then he gives up') E.onBusted() clean(kind .. ', held')
-  if not R.at then t = flees() for _ = 1, 2300 do stay(t, 0.05, 20) if phase() ~= 'flee' then break end end check(phase() == 'flee' and wanted[1] == R.heat - 1, kind .. ': after a while the police are there: ' .. tostring(wanted[1]) .. ' ' .. tostring(phase()) .. ' ' .. tostring(said[#said])) clean(kind .. ', police') end
+  t = flees() local whole = running(kind).health for _ = 1, 6 do stay(t, 1) push(t) end check(running(kind).health == whole and has('Pushing does not hurt it'), kind .. ': pushing it without a dent costs it nothing, and he is told') clean(kind .. ', pushed')
   t = meet(kind) stay(t, 1) t.stopped = true for _ = 1, 200 do me.x, me.y, me.dx, me.dy, me.speed = t.x + t.dx * 8, t.y + t.dy * 8, t.dy, -t.dx, 0 tick() end check(phase() ~= 'wait', kind .. ': blocking the road is a robbery too') clean(kind .. ', blocked')
   t = meet(kind) stay(t, 1) t.stopped = true for _ = 1, 200 do me.x, me.y, me.dx, me.dy, me.speed = t.x + t.dx * 8, t.y + t.dy * 8, t.dx, t.dy, 0 tick() end check(phase() == 'wait', kind .. ': waiting at a red light in front of it is not') clean(kind .. ', red light')
   t = meet(kind) busy = 'job' stay(t, 1) hit(t) check(#wanted == 0 and count(kind).failed == 1 and has('Finish what you are doing'), kind .. ': not in the middle of a job') busy = nil clean(kind .. ', job')
@@ -507,8 +513,8 @@ do -- the tiers: every one of them rarer, dearer, harder and hotter than the one
     if before then
       check(R.weight < before.weight and R.every > before.every, kind .. ': rarer')
       check(R.loot[1] > before.loot[2], kind .. ': more money, always')
-      check(R.hit < before.hit and R.crash > before.crash and R.slow > before.slow, kind .. ': more armour')
-      check((R.at or R.more or R.heat) > (before.more or before.heat) and R.load > before.load, kind .. ': more police, and longer to load')
+      check((R.crash > before.crash or R.bank and not before.bank) and R.slow > before.slow, kind .. ': takes more') -- the bank truck hardly bends: less damage ends it, but that takes harder hits
+      check((R.more or R.heat) > (before.more or before.heat) and R.load > before.load, kind .. ': more police, and longer to load')
     end
     before = R
   end

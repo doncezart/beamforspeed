@@ -15,6 +15,8 @@ local GRID = 8                 -- m between two places where the possible speed 
 local EDGE = 1.15              -- m from the middle of his car to the edge of the road
 local VERGE, SOFT = 0.3, 0.3  -- what a second with the wheels beside the road costs him, and every m further out
 local BRAKE = 6.5              -- m/s2 he plans to brake with for somebody in front, on a dry road
+M.LEAD = 0.3                      -- s: the car leans into a turn before the plan has it there. So nobody pulls out right behind the tail of one who comes
+M.BOTH = 0.8                      -- a tyre that turns cannot brake as well: how much of that he counts on when somebody is in front of him in a bend
 local HIT = 60                 -- what a crash costs in the plan
 M.DT, M.STEPS = DT, STEPS
 M.NEAR = 0.2                   -- m of air that is the very least
@@ -261,7 +263,7 @@ function M.search(plan, r, me, list, n, style, q)
           local half = r:halfAt(s)
           local edge = max(0, half - EDGE)
           local left, right = r:vergeAt(s)
-          left, right = max(left, spare), max(right, spare)
+          left, right = left < 0 and left or max(left, spare), right < 0 and right or max(right, spare)
           local here = clamp(r:raceAt(s) + (k == 0 and q.off or j * CELL), -edge - left, edge + right)
           local soft = abs(here) + me.width * 0.5 - half
           if soft > 0.3 then want = min(want, max(23 - 3 * soft, v - 5 * grip * DT)) end
@@ -269,6 +271,12 @@ function M.search(plan, r, me, list, n, style, q)
           here = here + slack
           local tight = bendAt(r, first + fi, q.line) -- two cars that meet in a narrow corner stand across the road and need more of it
           local busy = v > 14 and min(1, tight * v * v / (9.81 * q.corner)) * M.BUSY or 0 -- the tyres have enough to do in a fast bend: no swerving there without need
+          local eased = 1 -- of the brakes, on the way to somebody ahead
+          if v > 12 and M.BOTH > 0 then
+            local ahead = min(count, fi + floor(v * 0.8 / GRID) + 1)
+            local used = min(0.95, (tight + bendAt(r, first + ahead, q.line)) * 0.5 * v * v / (9.81 * q.corner)) * M.BOTH
+            eased = sqrt(1 - used * used)
+          end
           tight = tight > 0.02 and min(M.TIGHT[2], tight * M.TIGHT[1]) or 0
           local most = v < 11 and 1 or 2 -- also from a standstill, whatever the grip
           for m2 = max(-most, m - 1), min(most, m + 1) do
@@ -280,7 +288,7 @@ function M.search(plan, r, me, list, n, style, q)
               local e2 = max(0, h2 - EDGE)
               local raw = r:raceAt(s2) + off
               local left2, right2 = r:vergeAt(s2)
-              left2, right2 = max(left2, spare), max(right2, spare)
+              left2, right2 = left2 < 0 and left2 or max(left2, spare), right2 < 0 and right2 or max(right2, spare)
               local l2 = clamp(raw, -e2 - left2, e2 + right2) + slack * 0.55
               if raw < e2 + right2 + 0.45 and raw > -e2 - left2 - 0.45 or abs(off) < abs(j * CELL) or j2 == j then
                 local extra, cap, by, bad = 0, huge, 0, 0
@@ -307,7 +315,7 @@ function M.search(plan, r, me, list, n, style, q)
                         local stay = vc < 6 and 1 + 2.6 * (c.side + NEAR - abs(l2 - c.lat[k])) or 0
                         if m2 == 0 then stay = max(stay, vc < 1 and 0 or style.holdM + vc * style.holdS) else stay = vc < 6 and 1 or 1.5 end
                         gap = gap - stay
-                        x = gap > 0 and sqrt(vc * vc + 2 * brake * gap) or max(0, vc + max(-4, gap * 0.6))
+                        x = gap > 0 and sqrt(vc * vc + 2 * brake * eased * gap) or max(0, vc + max(-4, gap * 0.6))
                         if m2 ~= 0 and gap > 0 then -- pulling out: no faster than that he is beside it before he is there
                           local steps = 2 + floor((c.side + NEAR - abs(l2 - c.lat[k])) / (CELL * (v < 11 and 1 or 2)))
                           x = min(x, vc + gap / (steps * DT))
@@ -334,7 +342,8 @@ function M.search(plan, r, me, list, n, style, q)
                     local vc = (d1 - d0) / DT + (v + v2) * 0.5
                     local coming = vc < -2 and not c.crossing
                     local pad = coming and style.meet * (v2 - vc) or 1
-                    if lo < c.reach + pad and hi > -c.reach - (coming and 0 or 1.5) then
+                    local after = coming and ((l2 - here) * (c.lat[k + 1] - here) > 0 and M.LEAD * (v2 - vc) or 0) or 1.5
+                    if lo < c.reach + pad and hi > -c.reach - after then
                       local his = c.crossing and across(c, time + DT * 0.5) or c.lat[k + 1] + (abs(c.w) > 0.6 and c.w * min(time, 1.5) or 0)
                       local side = c.side + (c.crossing and abs(c.w) * DT * 0.5 or 0)
                       local air = min(abs(here - his), abs(l2 - his))
@@ -348,7 +357,7 @@ function M.search(plan, r, me, list, n, style, q)
                         if real then
                           if air < NEAR + (coming and tight * M.ACROSS or 0) then bad = bad + HIT * (1.15 - time / 12) * (air < 0 and 1 or 0.3) else extra = extra + 6 * (wish - air) / wish * DT end
                         elseif air < NEAR then
-                          if coming then bad = bad + 12 * (1 - max(0, lo - c.reach) / pad) else extra = extra + 0.5 end
+                          if coming then bad = bad + 12 * (hi > -c.reach and 1 - max(0, lo - c.reach) / pad or 1) else extra = extra + 0.5 end
                         end
                       end
                     end
@@ -445,7 +454,7 @@ function M.search(plan, r, me, list, n, style, q)
     A[k], B[k] = lo + 0.1 - q0, hi - 0.1 - q0
     local wide = max(0, r:halfAt(S[k]) - 1.0)
     local left, right = r:vergeAt(S[k])
-    left, right = max(left, spare), max(right, spare)
+    left, right = left < 0 and left or max(left, spare), right < 0 and right or max(right, spare)
     local a, b = max(lo, -wide - left), min(hi, wide + right)
     if (lo > -huge or hi < huge) and b > a - 0.4 then
       local air = min(style.gap, (b - a) * 0.5)

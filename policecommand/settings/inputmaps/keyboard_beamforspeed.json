@@ -7,6 +7,7 @@
     {"control":"u", "action":"beamforspeed_nextPower"},
     {"control":"o", "action":"beamforspeed_phone"},
     {"control":"lbracket", "action":"beamforspeed_nextControl"},
-    {"control":"rbracket", "action":"beamforspeed_control"}
+    {"control":"rbracket", "action":"beamforspeed_control"},
+    {"control":"shift k", "action":"beamforspeed_roadView"}
   ]
 }

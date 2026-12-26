@@ -34,6 +34,7 @@ local BRIGHT = {{0.95, 0.35, 0.02, 1}, {0.98, 0.8, 0.02, 1}, {0.15, 0.8, 0.1, 1}
 local FINISH = copyLib.FINISH
 local COPIES = 130        -- around the player, if nobody says otherwise
 local COMMAND = 0.1       -- s between two orders to a car
+local GAS = 'ai.setAggression(0.55)' -- how quickly the game's driver presses the gas: as it comes it takes 3 s for half of it, and loses speed after every lift
 local CLEAN = 20          -- damage up to which a body is good enough for the next driver
 local STAY = 5            -- s: a real car stays real at least that long
 local STAY_URGENT = 1     -- s: the same when somebody else needs it now
@@ -294,11 +295,11 @@ local function wake(d, body, x, y, z, hx, hy, slope)
   put(body, veh, x, y, z, hx, hy, slope, d.v)
   if not body.lent and not body.foreign and not body.model.own then paint(veh, d.paint) end
   body.out, body.driver, body.since, body.damage, body.hold, body.orderIn = true, d, 0, nil, 0.6, 0
-  body.hazard, body.horn, body.lit, body.hurt, body.wish = nil, nil, nil, nil, d.v
+  body.hazard, body.horn, body.lit, body.hurt, body.wish, body.ref = nil, nil, nil, nil, d.v, d.v
   d.body, d.real, d.length, d.width, d.unseen = body, true, body.length, body.width, nil
   if d.mode == 'park' then veh:queueLuaCommand(lookOf(d))
   else
-    veh:queueLuaCommand(string.format('input.event("parkingbrake", 0, FILTER_DIRECT) electrics.horn(false) electrics.set_warn_signal(false) electrics.setLightsState(%d) ai.setMode("disabled")', night and 1 or 0))
+    veh:queueLuaCommand(string.format('input.event("parkingbrake", 0, FILTER_DIRECT) electrics.horn(false) electrics.set_warn_signal(false) electrics.setLightsState(%d) ai.setMode("disabled") ' .. GAS, night and 1 or 0))
     if body.lent or d.siren then veh:queueLuaCommand(looks.beacon(d.siren and 2 or 0)) end
   end
   return true
@@ -327,8 +328,20 @@ local function roomToReverse(d, way, metres)
   return true
 end
 
+-- The speed to order. The game's own driver knows no "hold it": at the ordered speed it gives no gas at all, and 1 m/s too fast is the full
+-- brake. So the order is not "a bit less than now" (then it lost speed for good, or braked hard for a little), but a speed that goes up and
+-- down as fast as the driver wants to. The car runs behind it with as much gas or brake as that takes
+local function pace(body, d, dt)
+  local a = d.a
+  local up, down = a >= 0 and 0.6 + a * 0.35 or max(0, 0.5 + a * 0.5), 0.3 - min(0, a) * 0.25
+  body.ref = clamp((body.ref or d.v) + a * dt, d.v - down, d.v + up)
+  if a <= -4 then return max(0, d.v + a * 0.7) end -- an emergency
+  return max(0, body.ref + a * 0.1)
+end
+
 local function drive(body, d, dt)
   body.since, body.orderIn = body.since + dt, body.orderIn - dt
+  local v = pace(body, d, dt)
   local veh
   if body.hold > 0 then -- wheels and engine start from nothing: it is kept at its speed for a moment
     body.hold = body.hold - dt
@@ -348,6 +361,23 @@ local function drive(body, d, dt)
     body.horn = body.horn - dt
     if body.horn <= 0 then body.horn = nil command(body, 'electrics.horn(false)') end
   end
+  if d.mode == 'wreck' and d.rollTill then
+    local go, steer = mind:roll(d)
+    if go and go > 0 then
+      veh = getObjectByID(body.id)
+      local lack = go - (d.vf or d.v)
+      if veh and lack > 0 then local add = min(0.6, lack) veh:applyClusterVelocityScaleAdd(veh:getRefNodeId(), 1, d.hx * add, d.hy * add, 0) end
+      if body.orderIn > 0 then return end
+      body.orderIn = COMMAND
+      local first = not body.rolls and 'if controller.mainController then controller.mainController.setGearboxMode("realistic") controller.mainController.shiftToGearIndex(0) end ' or '' -- in arcade the gearbox holds a car that stands
+      body.rolls = true
+      return command(body, first .. string.format('if ai.mode ~= "disabled" then ai.setMode("disabled") end input.event("throttle", 0, "FILTER_AI", nil, nil, nil, "ai") input.event("brake", 0, "FILTER_AI", nil, nil, nil, "ai") input.event("parkingbrake", 0, "FILTER_AI", nil, nil, nil, "ai") input.event("steering", %.2f, "FILTER_AI", nil, nil, nil, "ai")', steer))
+    end
+  end
+  if body.rolls and not (d.mode == 'wreck' and d.rollTill) then
+    body.rolls = nil
+    command(body, 'if controller.mainController then controller.mainController.setGearboxMode("arcade") end')
+  end
   if body.orderIn > 0 or d.mode == 'park' then return end
   body.orderIn = COMMAND
   if d.turnWay and not d.backing then
@@ -364,7 +394,8 @@ local function drive(body, d, dt)
     end
     local e = d.e
     local side = d.latWant - d.lat - (d.offLat or 0)
-    local steer = clamp(2.5 * (d.hx * e.dy - d.hy * e.dx + clamp(side * 0.12, -0.3, 0.3)), -1, 1)
+    local ex, ey = roadLib.dir(e, d.s)
+    local steer = clamp(2.5 * (d.hx * ey - d.hy * ex + clamp(side * 0.12, -0.3, 0.3)), -1, 1)
     local go = d.a < -0.05 and d.v > -2 and 0.35 or 0
     command(body, string.format('input.event("parkingbrake", %d, "FILTER_AI", nil, nil, nil, "ai") input.event("steering", %.2f, "FILTER_AI", nil, nil, nil, "ai") input.event("throttle", %.2f, "FILTER_AI", nil, nil, nil, "ai") input.event("brake", %.2f, "FILTER_AI", nil, nil, nil, "ai")',
       d.a >= 0 and d.v > -0.3 and 1 or 0, steer, d.a > 0.3 and d.v < -0.3 and 0.3 or 0, go))
@@ -395,8 +426,8 @@ local function drive(body, d, dt)
     far = far * 0.75
     x, y, z = mind:ahead(d, far)
   end
-  local v = max(0, d.v + d.a * 0.7)
   if d.a <= 0 and d.v < 0.5 then v = 0 end
+  body.aimX, body.aimY, body.aimZ, body.aimV = x, y, z, v -- for roadview.lua
   local real = d.vf or d.v
   if v < 0.3 and real < 1.6 or real < -0.5 then -- it shall stand, or it rolls back: the game's AI only looks at how fast it is, not which way, and lets it roll
     if body.hold > 0 then body.wish = nil end
@@ -782,12 +813,12 @@ local function pickModel() -- the one there are fewest of around here, compared 
 end
 
 -- never two racers that look alike around the player, and never one without a body of its own. The one that has not been here for longest
-function M.pickRacer(own)
+function M.pickRacer(own, look) -- look: only whether there is one
   local best
   for _, m in ipairs(models) do
     if m.role == 'racer' and m.day and m.stock > 0 and m.out <= 0 and freeBody(m) and (not best or (m.usedAt or -1) < (best.usedAt or -1) or m == own and (m.usedAt or -1) == (best.usedAt or -1)) then best = m end
   end
-  if best then best.usedAt = mind.time + random() end
+  if best and not look then best.usedAt = mind.time + random() end
   return best
 end
 
@@ -1231,6 +1262,99 @@ function patrol.watch(dt)
   end
 end
 
+-- He shall meet racers. There are a few on the whole map, and by chance alone he met two in a quarter of an hour: when none was near for about a minute the
+-- next one gets a way to where he is going, on the road like everybody else. With none around one starts ahead of him, out of sight, as the patrols do
+-- near: m that count as met. every, more: s until the next one. ahead: s he is ahead of the player by then. again: s until his way is looked at again, the
+-- player drives on. most: s until another one is asked. pace: he is a racer, he does not stroll here
+M.MEET = {near = 140, every = 25, more = 30, ahead = 9, again = 12, most = 40, pace = 1.35}
+function M.comeHere(key) -- to where the player will be
+  local me = S.me
+  local on = min(400, me.speed * M.MEET.ahead)
+  M.racing.aimedAt = mind.time
+  return M.goTo(key, me.x + me.dx * on, me.y + me.dy * on, me.z, {speed = M.MEET.pace, done = M.free})
+end
+function M.watchRacers(dt)
+  local w = M.racing or {lookIn = 0, next = mind.time + 20, tries = 0}
+  M.racing = w
+  w.lookIn = w.lookIn - dt
+  if w.lookIn > 0 then return end
+  w.lookIn = 1
+  local me, best, bestD = S.me, nil, nil
+  local sent = w.sent and crowd.all[w.sent]
+  if sent and (sent.role ~= 'racer' or sent.kept or not sent.goal and not sent.seek) then sent, w.sent = nil, nil end
+  for _, d in ipairs(mind.drivers) do
+    if d.role == 'racer' and not d.extra and d.x and not d.unseen then
+      local far = sqrt(far2(d))
+      if far < M.MEET.near then
+        w.next = mind.time + M.MEET.every + random() * M.MEET.more
+        if sent == d then M.free(d.key) w.sent, sent = nil, nil end -- he is there: from here on he drives as he likes
+      else -- one in front of him is met, one behind him has to catch up first
+        if (d.x - me.x) * me.dx + (d.y - me.y) * me.dy < 0 then far = far + 20 * me.speed end
+        if not bestD or far < bestD then best, bestD = d, far end
+      end
+    end
+  end
+  local past = sent and sent.x and me.speed > 8 and (sent.x - me.x) * me.dx + (sent.y - me.y) * me.dy < -60 -- the player went another way: the next one
+  if sent and (S.chase or S.racing or mind.time - w.sentAt > (past and 8 or M.MEET.most)) then M.free(sent.key) w.sent, sent = nil, nil end
+  if sent and mind.time - (w.aimedAt or 0) > M.MEET.again and sent.x and not sent.seek and sent.mode == 'drive' then M.comeHere(sent.key) end
+  if sent or S.chase or S.racing or mind.time < w.next then return end
+  -- One who is far away starts behind a house or a hill ahead of him, where the streets are filled up as well. Over the whole town it takes too long, and he is
+  -- somewhere else by then: that brought no more racers than chance alone
+  if w.tries < 10 and copiesOn and not S.fresh and not screen and (not bestD or bestD > 300) then
+    w.tries = w.tries + 1
+    local looks, speed = 0, me.speed
+    local function ok(x, y, z, dx, dy)
+      if speed > 5 and (x - me.x) * me.dx + (y - me.y) * me.dy < 100 or (me.x - x) * dx + (me.y - y) * dy < 0 or looks >= 2 then return false end -- ahead of him, and on the way here
+      looks = looks + 1
+      return hides(x, y, z, dx, dy)
+    end
+    local e, s, lane = crowd:place(me.x, me.y, min(600, max(crowdLib.HIDDEN, speed * 9)), 700, 20, ok, true)
+    if not e then return end
+    -- best one who is far away. Else one of those around him whom he cannot see: the few racing cars there are may all be out, in some other street
+    local who, most = nil, 0
+    for _, d in ipairs(crowd.far) do if d.role == 'racer' and not d.extra and not d.noShape and crowdLib.free(d) and (d.away or far2(d) > crowdLib.OUT ^ 2) then who = d break end end
+    if not (who and M.pickRacer(who.model, true)) then
+      who = nil
+      for _, d in ipairs(mind.drivers) do if d.role == 'racer' and not d.extra and not d.noShape and not d.body and d.mode == 'drive' and crowdLib.free(d) and far2(d) > most and hidden(d) then who, most = d, far2(d) end end
+      if who then goFar(who) end
+    end
+    if who then
+      do local d = who
+        crowd:move(d, e, s, lane)
+        if comeNear(d) then
+          M.comeHere(d.key)
+          w.sent, w.sentAt, w.tries, w.next = d.key, mind.time, 0, mind.time + 20
+          log('I', logTag, string.format('Traffic: racer #%s starts %.0f m away, out of sight', tostring(d.key), sqrt(far2(d))))
+        else crowd:send(d, me) w.tries = 10 end -- all of their cars are out
+        return
+      end
+    end
+  end
+  w.tries = 0
+  if best and crowdLib.free(best) and best.mode == 'drive' then
+    if M.comeHere(best.key) then
+      w.sent, w.sentAt = best.key, mind.time
+      log('I', logTag, string.format('Traffic: racer #%s, %.0f m away, comes this way', tostring(best.key), bestD))
+    end
+    return
+  end
+  if best then return end
+  for _, d in ipairs(crowd.far) do
+    if d.role == 'racer' and not d.extra and crowdLib.free(d) and (d.away or far2(d) > crowdLib.RING ^ 2) then
+      local function ahead(x, y) return w.tries > 6 or (x - me.x) ^ 2 + (y - me.y) ^ 2 < 1000 ^ 2 and (me.speed < 5 or (x - me.x) * me.dx + (y - me.y) * me.dy > 200) end
+      local e, s, lane = crowd:place(me.x, me.y, crowdLib.WAKE + 25, crowdLib.RING, 14, ahead)
+      if e then
+        crowd:move(d, e, s, lane)
+        w.tries, w.next = 0, mind.time + 5
+        M.comeHere(d.key) -- otherwise he may turn off before he is in sight
+        w.sent, w.sentAt = d.key, mind.time
+        log('I', logTag, string.format('Traffic: racer #%s starts %.0f m away and comes this way', tostring(d.key), sqrt(far2(d))))
+      else w.tries = w.tries + 1 end
+      return
+    end
+  end
+end
+
 -- Parked cars that are only scenery. Always with their lights off, and always there: they cost next to nothing
 function props.put()
   for handle, p in pairs(props.list) do
@@ -1309,7 +1433,8 @@ local function spot() -- somewhere on a road nearby, not in view and away from e
       ok = ok and (t.x - x) ^ 2 + (t.y - y) ^ 2 > 400
     end
     for _, b in ipairs(bodies) do ok = ok and not (b.out and b.x and (b.x - x) ^ 2 + (b.y - y) ^ 2 < 144) end
-    if ok and not sees(x, y, z, e.dx, e.dy) then return e, x, y, z end
+    local dx, dy = roadLib.dir(e, s)
+    if ok and not sees(x, y, z, dx, dy) then return e, x, y, z, dx, dy end
   end
 end
 
@@ -1318,13 +1443,13 @@ function newModel(name, role, folder)
 end
 
 local function newBody(job) -- job = a model, or a police car that has to be measured and copied
-  local e, x, y, z = spot()
+  local e, x, y, z, dx, dy = spot()
   if not e then return end
   local h = ground(x, y, z)
   if job.id then
     local veh = getObjectByID(job.id)
     if not veh or byId[job.id] ~= job then return true end
-    basis(e.dx, e.dy, e.slope)
+    basis(dx, dy, e.slope)
     rot:setFromDir(F, U)
     local want = HALF_TURN * rot
     veh:setActive(1)
@@ -1334,7 +1459,7 @@ local function newBody(job) -- job = a model, or a police car that has to be mea
     veh:queueLuaCommand('ai.setMode("disabled") electrics.set_lightbar_signal(0) electrics.setLightsState(0) input.event("parkingbrake", 1, FILTER_DIRECT)')
     return job
   end
-  local veh = core_vehicles.spawnNewVehicle(job.folder, {config = job.config or job.name, pos = vec3(x, y, h + 1), rot = quatFromDir(vec3(e.dx, e.dy, e.slope), vec3(0, 0, 1)),
+  local veh = core_vehicles.spawnNewVehicle(job.folder, {config = job.config or job.name, pos = vec3(x, y, h + 1), rot = quatFromDir(vec3(dx, dy, e.slope), vec3(0, 0, 1)),
     autoEnterVehicle = false, canSpawnAnotherVehicleCheck = false, centeredPosition = true, additionalVehicleData = {beamforspeedNoScreen = true}})
   if not veh then error('the car ' .. job.name .. ' could not be made', 0) end
   veh.playerUsable = false
@@ -1754,6 +1879,16 @@ local function setThing(t, x, y, z, dx, dy, speed)
   t.x, t.y, t.z, t.speed = x, y, z, speed
 end
 
+-- The middle of a car. The game's own point of a car can be a metre in front of it and half a metre to the side: the player's pickup counted as
+-- 0.6 m further left than it was, and whoever came the other way braked for a car that was not there. The police already come with their middle
+function M.middle(id, x, y)
+  if id and getObjectByID(id) then
+    local cx, cy = be:getObjectOOBBCenterXYZ(id)
+    if cx and (cx - x) ^ 2 + (cy - y) ^ 2 < 25 then return cx, cy end
+  end
+  return x, y
+end
+
 local isCop = {}
 local function gather(now, dt)
   local list, n = S.things, 0
@@ -1761,7 +1896,8 @@ local function gather(now, dt)
   if me then
     local t = me.id and thing(me.id, 'me') or meCopy
     t.kind, t.long, t.wide = 'me', t.long or 0.8, t.wide or 0.8
-    setThing(t, me.x, me.y, me.z, me.dx or 0, me.dy or 1, abs(me.speed or 0))
+    local x, y = M.middle(me.id, me.x, me.y)
+    setThing(t, x, y, me.z, me.dx or 0, me.dy or 1, abs(me.speed or 0))
     if not t.dx then t.dx, t.dy = 0, 1 end
     S.me = t
     n = n + 1
@@ -1799,7 +1935,7 @@ local function gather(now, dt)
     if not isCop[t.id] and not byId[t.id] then
       t.race = t.id == now.racer or nil -- somebody races the player in this car: they make room for him as well
       local o = map.objects[t.id]
-      if o and o.pos then setThing(t, o.pos.x, o.pos.y, o.pos.z, o.dirVec.x, o.dirVec.y, sqrt(o.vel.x ^ 2 + o.vel.y ^ 2)) end
+      if o and o.pos then local x, y = M.middle(t.id, o.pos.x, o.pos.y) setThing(t, x, y, o.pos.z, o.dirVec.x, o.dirVec.y, sqrt(o.vel.x ^ 2 + o.vel.y ^ 2)) end
       if t.x then
         n = n + 1
         list[n] = t
@@ -1808,6 +1944,7 @@ local function gather(now, dt)
   end
   for i = n + 1, #list do list[i] = nil end
   S.cops = #cops
+  S.racing = now.racer
   S.chase, S.heat, S.clouds, S.oil, S.ease, S.share = now.chase and true or false, now.heat, now.clouds, now.oil, now.ease or 0, now.share
 end
 
@@ -1972,6 +2109,7 @@ local function moveOn(dt)
   if copiesOn then driveThrough() end
   comeAndGo(dt)
   if M.patrols then patrol.watch(dt) end
+  if copiesOn then M.watchRacers(dt) end
   lookForWays()
   for i = #mind.arrived, 1, -1 do
     local d = mind.arrived[i]
@@ -2135,6 +2273,7 @@ function M.update(dtReal, dtSim, now)
 end
 
 function M.isOn() return on end
+function M.inside() return mind, net, S end -- for roadview.lua, which only looks
 function M.isReady() return on and (phase == 'ready' or phase == 'none') and not screen end
 function M.isOurs(id) return byId[id] ~= nil end
 -- fn(c): c = {id, key, kind, x, y, z, damage, by = 'me', 'cop', 'other' or nil, byId}. The same table every time: keep nothing of it
@@ -2421,9 +2560,9 @@ function M.giveBack(id, kind, spec)
   bodies[#bodies + 1], byId[id] = body, body
   body.out, body.driver, body.since, body.hold, body.orderIn, body.wish, body.busy, body.waiting = true, d, 0.2, 0, 0, nil, nil, nil
   body.first, body.damage, body.hurt = 0, o and o.damage or 0, o and o.damage or 0
-  body.hazard, body.horn, body.lit = nil, nil, nil
+  body.hazard, body.horn, body.lit, body.ref = nil, nil, nil, nil
   veh.playerUsable = false
-  veh:queueLuaCommand('ai.setMode("disabled") electrics.horn(false) electrics.set_warn_signal(false) input.event("throttle", 0, FILTER_DIRECT) input.event("brake", 0, FILTER_DIRECT) input.event("parkingbrake", 0, FILTER_DIRECT)')
+  veh:queueLuaCommand('ai.setMode("disabled") electrics.horn(false) electrics.set_warn_signal(false) input.event("throttle", 0, FILTER_DIRECT) input.event("brake", 0, FILTER_DIRECT) input.event("parkingbrake", 0, FILTER_DIRECT) ' .. GAS)
   if body.lent then veh:queueLuaCommand(looks.beacon(0)) end
   return d.key
 end
@@ -2604,7 +2743,7 @@ function M.spot(o)
     if ok and (e.a.junction and s < e.a.r + 15 or e.b.junction and e.len - s < e.b.r + 15) then ok = false end
     if ok and o.straight and e.len < 60 then
       local f = roadLib.onward(e, random)
-      ok = f ~= nil and e.dx * f.dx + e.dy * f.dy > 0.97
+      ok = f ~= nil and roadLib.straight(e, f) > 0.97 and e.dx * f.dx + e.dy * f.dy > 0.97
     end
     if ok and o.where == 'shoulder' then -- half beside the road, where the ground is as high as the road
       local half = roadLib.half(e, s)
@@ -2617,7 +2756,10 @@ function M.spot(o)
       end
     end
     if ok and o.out then ok = not inPicture(x, y) or far2({x = x, y = y}) > 600 * 600 end
-    if ok and not standsNear(x, y, 30) then return x, y, ground(x, y, z), e.dx, e.dy, roadLib.half(e, s) * 2 end
+    if ok and not standsNear(x, y, 30) then 
+      local dx, dy = roadLib.dir(e, s)
+      return x, y, ground(x, y, z), dx, dy, roadLib.half(e, s) * 2
+    end
   end
 end
 

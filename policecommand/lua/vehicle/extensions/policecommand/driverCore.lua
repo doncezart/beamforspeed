@@ -888,6 +888,20 @@ local function shiftRoom(e, road)
   return lo, hi
 end
 
+-- Fast, and already beside the road while the way goes on along it: slower at once, the more the further out. Grass holds half as much, and behind it comes a
+-- fence or the river. Returns the speed that is still all right
+local function offTheRoad(e, cmd, v)
+  local road = cmd.road
+  if not road or not road[6] then return 1e9 end
+  local lat = (e.x - road[1]) * road[4] - (e.y - road[2]) * road[3]
+  local to = (cmd.x - road[1]) * road[4] - (cmd.y - road[2]) * road[3]
+  local along = abs((cmd.x - road[1]) * road[3] + (cmd.y - road[2]) * road[4])
+  if along < 40 and (to > road[6] + 1 or to < -road[5] - 1) then return 1e9 end -- it shall go there
+  local over = max(lat - road[6], -road[5] - lat) - e.width * 0.25
+  if over <= 0 or over > 25 then return 1e9 end
+  return max(12, v - 1.5 - 2 * min(over, 4))
+end
+
 -- e: x, y (middle of the front bumper), dx, dy (nose direction), speed (negative = rolling back), width, length, grip
 -- cmd: x, y, speed (negative = back up towards the point), push (contact is wanted, so standing still is fine), cars,
 --      path (optional: x, y, x, y ... points of the way it should take from here),
@@ -969,6 +983,7 @@ function M.step(st, e, cmd, ray, dt, piece)
   end
 
   local want = cmd.speed
+  if not cmd.push and v > 14 then want = min(want, offTheRoad(e, cmd, v)) end
   if want > 0.5 and dist > 3 then
     if not st.noRoom or st.time > st.again then
       local action, a, b, c = turnRound(st, e, cmd, ray, piece, angle, dist, dt)
