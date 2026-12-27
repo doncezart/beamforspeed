@@ -52,7 +52,7 @@ jobs:
             echo
             echo "## Changes"
             echo
-            if [ -n "$LAST" ]; then git log --no-merges --format='**%s**%n%n%b' "$LAST..HEAD" -- policecommand
+            if [ -n "$LAST" ]; then git log --no-merges --format='**%s**%n%n%b' "$LAST..HEAD" -- policecommand | grep -vxF "[skip ci]"
             else echo "First release."; fi
           } > notes.md
           gh release create "v$VERSION" build/beam_for_speed.zip --target "$GITHUB_SHA" --title "Beam for Speed $VERSION" --notes-file notes.md

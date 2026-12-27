@@ -1,5 +1,5 @@
 -- The heavy unit of the top heat: it appears far up the road, out of sight, and comes head-on as fast as it can. It aims for the suspect all the
--- way: wherever that goes across the road, it goes too, and it aims for where the suspect will be, not where it is. It weighs three tonnes and more, so it is
+-- way: wherever that goes across the road, it goes too, and it aims for where the suspect will be, not where it is. It weighs almost four tonnes, so it is
 -- always a moment behind, and in the last half second it can no longer turn: whoever swerves then gets past. For the rest it only steers
 -- for the road, for walls and for what stands in its way. Of a pair the one on the suspect's side does that, the other one keeps its lane.
 -- Behind the suspect it brakes late, drives on and is gone as soon as nobody sees it. Two of them come side by side with a gap between them.
