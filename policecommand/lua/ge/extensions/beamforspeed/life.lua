@@ -334,6 +334,7 @@ function M.challenge(c) -- one of the ten rivals, see rivalwork.lua
   local ok, why = safely('The challenge', lib.races.challenge, c)
   return ok == true, why
 end
+function M.raceRoad() if L and lib.races and lib.races.road then return lib.races.road() end end
 function M.outcome() return L and lib.races and lib.races.outcome and safely('How the race ended', lib.races.outcome) or nil end
 
 function M.closePage() -- the action key: true when there was a page to close
@@ -1049,7 +1050,16 @@ local function watchPace(dtReal, dtSim)
   end
   p.meter = p.meter or meter.new()
   meter.look(p.meter, dtReal)
-  local step = pace.update(p, dtReal, dtSim <= 0)
+  p.askIn = (p.askIn or 0) - dtReal
+  if p.askIn <= 0 then -- is he in another window, or has he set a limit himself?
+    p.askIn = 0.5
+    local ok, why = pcall(function() return Engine.getCurrentFpsLimitReason() end)
+    local away, cap = pace.held(ok and why)
+    if away then p.awayFor = 1.5 end
+    p.cap = cap
+  end
+  p.awayFor = math.max(0, (p.awayFor or 0) - dtReal)
+  local step = pace.update(p, dtReal, dtSim <= 0 or p.awayFor > 0, p.cap)
   if step then
     if police() and police().fewer then police().fewer(pace.POLICE[step]) end
     log('I', logTag, string.format('Frame rate: %.0f per second. Cars thinned out: step %d of %d', p.fps, step, pace.MOST))
@@ -1077,6 +1087,7 @@ function M.update(dtReal, dtSim, S, car, extra)
   if L.pace then S.ease, S.share = L.pace.ease, pace.TRAFFIC[L.pace.ease] end
   local racing = lib.races and lib.races.isRunning and lib.races.isRunning()
   S.racer = racing and lib.races.rival() or nil
+  if police() and police().racing then police().racing(racing) end
   if racing then S.share = (S.share or 1) * QUIET end -- fewer cars on the streets while two of them race
   pageClock = pageClock + dtReal
   if pageNext and pageClock >= pageAt then page(pageNext) end

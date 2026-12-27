@@ -348,9 +348,9 @@ do
   check(f:build(input({lookout = {x = 0 / 0, y = 1, r = 0}})).lookout == nil and f:build(input({caught = true, lookout = {x = 1, y = 1, r = 99}})).lookout == nil, 'broken or over: none')
   local ram = unit(7, 0, 200, {dy = -1, speed = 40, kind = 'ram'})
   d = f:build(input({units = {ram}}))
-  check(d.units[1].ram == true and #d.warn == 1 and d.warn[1].k == 'rammer' and d.warn[1].id == 7 and d.warn[1].d == 200 and math.abs(d.warn[1].a) < 0.01, 'the heavy one from ahead is announced by itself')
+  check(d.units[1].ram == true and #d.warn == 0, 'the heavy one from ahead has no sign on the circle')
   d = f:build(input({units = {ram}, warnings = {{kind = 'whatever', level = 0.4, eta = 3, x = 0, y = 200, id = 7}}}))
-  check(#d.warn == 1 and d.warn[1].k == 'rammer' and d.warn[1].l == 0.4, 'and once, whatever the list calls it')
+  check(#d.warn == 0, 'whatever the list calls it')
   check(#f:build(input({units = {unit(7, 0, 200, {dy = 1, speed = 40, kind = 'ram'})}})).warn == 0 and #f:build(input({units = {unit(7, 0, -60, {dy = -1, speed = 10, kind = 'ram'})}})).warn == 0, 'not when it drives away or is past')
   check(f:build(input({units = {unit(8, 0, 200, {dy = -1})}})).units[1].ram == nil, 'any other car is an ordinary one')
 end

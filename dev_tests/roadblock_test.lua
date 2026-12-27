@@ -142,7 +142,7 @@ if not only or only == 'pass' then
       for _, c in ipairs({{3.8}, {3.8, {false, true}}, {5}, {5.6, {true, true}}, {3.3, {false, false}}}) do
         local W = world({speed = kmh / 3.6, heat = 6, radius = c[1], edges = c[2], pack = {14, 26, 40, 56}, seed = kmh})
         W.desk.random = function() return kind == 'static' and 0.99 or 0.0 end
-        W.desk.poor = 99; W.S.heat.level = 5
+        W.desk.poor = 99; W.S.heat.level = 5; W.desk.closedRoad = function() end
         if W.desk:roadblock() then
           local site = W.desk.sites[1]; W.S.heat.level = 6; W.quiet()
           local seen, before, start = {}, {}, W.bumps
@@ -285,5 +285,42 @@ if not only or only == 'sidepack' then -- the attack out of a side road with the
       if V then print(string.format('      pack %d at %d m/s: went %s, hit %s, bumps so far %d', k, v, tostring(go), tostring(hit), bumps)) end
     end end end end
   check('they come, hit the suspect and not each other', went > n * 0.4 and hard <= went * 0.12, string.format('%d chances, %d went, %d hit it, police cars into each other: %d (%d hard, worst lost %.0f km/h)', n, went, struck, bumps, hard, worst))
+end
+if not only or only == 'shut' then -- the road straight on is closed behind a junction, from edge to edge
+  print('-- a closed road behind a junction')
+  local SIDE = 11 * 30
+  for _, what in ipairs({'turns off', 'stops in front of it'}) do for _, kmh in ipairs({80, 130, 200}) do
+    local n, touched, bumps, joined, cars, longest, closest_, warned, far = 0, 0, 0, 0, 0, 0, 1e9, 1e9, 0
+    for seed = 1, 6 do
+      local W = world({speed = kmh / 3.6, heat = 7, seed = seed + kmh, pack = {14, 30, 60}, radius = seed % 2 == 0 and 3.8 or 5.5})
+      if W.desk:closedRoad() then
+        n = n + 1
+        local site, start = W.desk.sites[#W.desk.sites], W.bumps
+        cars = max(cars, #site.cars); warned = min(warned, sqrt((site.x - W.sus.x) ^ 2 + (site.y - W.sus.y) ^ 2) / W.sus.speed)
+        local J, best = nil, 1e9 -- the junction in front of it
+        for i = 5, 400, 11 do local p = pos['m' .. i]; if p.y < site.y and site.y - p.y < best then J, best = i, site.y - p.y end end
+        local side, after = J % 2 == 0 and 1 or -1, 0
+        W.run(40, function() W.quiet()
+          local go = sqrt((pos['m' .. J].x - W.sus.x) ^ 2 + (pos['m' .. J].y - W.sus.y) ^ 2)
+          if what == 'turns off' then
+            W.sus.speed = W.offAt and min(kmh / 3.6, W.sus.speed + 5 * DT) or min(W.sus.speed, sqrt(13 * 13 + 2 * 8 * max(0, go - 4)))
+            if not W.offAt and pos['m' .. J].y - W.sus.y < 1 then W.offAt = {side * 0.9943, -0.1065} end
+          else W.sus.speed = min(W.sus.speed, sqrt(2 * 8 * max(0, pos['m' .. J].y - 5 - W.sus.y))); if W.sus.speed < 0.5 then W.sus.speed = 0 end end
+          for _, u in ipairs(site.cars) do closest_ = min(closest_, sqrt((u.x - W.sus.x) ^ 2 + (u.y - W.sus.y) ^ 2)) end
+          local all = true
+          for _, u in ipairs(site.cars) do if u.solo and u.solo.site == site then all = false end end
+          if all or site.done then after = after + DT end
+          if site.turned or site.stopped then W.since = (W.since or 0) + DT; if not all then longest = max(longest, W.since) end end
+          if what == 'turns off' and W.offAt and after == 0 and site.turned then W.known = true end
+          return after > 5 or W.offAt and abs(W.sus.x - pos['m' .. J].x) > 155 end)
+        for _, h in ipairs(W.hits) do for _, u in ipairs(site.cars) do if h.u == u and what == 'turns off' and h.time < 1e9 and not (site.turned) then touched = touched + 1 end end end
+        bumps = bumps + W.bumps - start; if site.turned or site.stopped then joined = joined + 1 end
+        if V then print(string.format('      %s %d: %d cars, turned %s passed %s stopped %s, bumps %d, hits %d, longest %.1f', what, kmh, #site.cars, tostring(site.turned), tostring(site.passed), tostring(site.stopped), W.bumps - start, #W.hits, longest)) end
+      end
+    end
+    check(string.format('it %s at %3d km/h', what, kmh), n > 2 and touched == 0 and joined == n and bumps <= n and longest < 14 and cars >= 2 and warned > 5,
+      string.format('%d times, up to %d cars, %.0f s before it, they are in the chase after %.0f s, nearest %.0f m, %d bumps', n, cars, warned, longest, closest_, bumps))
+  end end
+  local W = world({speed = 30, heat = 7, seed = 3, pack = {14}}); W.S.racing = true; check('never in a race', not W.desk:closedRoad() and #W.desk.sites == 0)
 end
 print(failed == 0 and 'ALL OK' or failed .. ' FAILED'); if failed > 0 and os.exit then os.exit(1) end

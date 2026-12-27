@@ -320,10 +320,11 @@ createVehiclePaint = function(c) return {baseColor = {c.x, c.y, c.z, c.w}} end
 spawn = {safeTeleport = function(veh, pos, rot) assert(veh and pos.x and rot.w) calls.repair = veh.id map.objects[veh.id].damage = 0 end}
 career_career = {isActive = function() return CAREER end}
 local heard = {}
-Engine = {Audio = {playOnce = nop, intercomPlayPacenote = function(o) assert(FS:fileExists(o.filename), o.filename) heard[#heard + 1] = o.filename:match('([%w_]+)%.ogg$') return 1 end}}
+Engine = {Audio = {playOnce = nop, intercomPlayPacenote = function(o) assert(FS:fileExists(o.filename), o.filename) heard[#heard + 1] = o.filename:match('([%w_]+)%.ogg$') calls.sound = (calls.sound or 0) + 1 calls.name = calls.name or {} calls.name[calls.sound] = heard[#heard] return calls.sound end,
+  intercomStopPacenote = function(id) calls.hushed = (calls.hushed or 0) + (calls.name[id] == 'refuel_loop' and 1 or 0) end}}
 ColorF = function(...) return {...} end; ColorI = ColorF; String = tostring
 debugDrawer = {drawCylinder = function(_, a, b, r, c) assert(a.x and b.x and r > 0 and c) calls.drawn = (calls.drawn or 0) + 1 end, drawTextAdvanced = nop}
-guihooks = {trigger = function(name, d) if name == 'BeamForSpeedPose' then calls.pose = d return end assert(name == 'BeamForSpeedHud') sent = d calls.sent = (calls.sent or 0) + 1 end}
+guihooks = {trigger = function(name, d) if name == 'BeamForSpeedPose' then calls.pose = d return end if name == 'BeamForSpeedWay' then calls.way = d calls.ways = (calls.ways or 0) + 1 return end assert(name == 'BeamForSpeedHud') sent = d calls.sent = (calls.sent or 0) + 1 end}
 ui_message = function(t) calls.message = t end
 jsonReadFile = function(f) return files[f] end
 core_vehicle_manager = {getVehicleData = function(id) return cars[id] and {config = {partConfigFilename = cars[id].partConfig, parts = {body = 'x'}}} end}
@@ -337,7 +338,7 @@ local extra = {}
 package.loaded['policecommand/lua/ge/extensions/beamforspeed/extras'] = {trafficOn = true, setTraffic = nop,
   start = function(o) assert(type(o.say) == 'function' and o.earn and o.pay and o.guide and o.money and o.record and o.trick) extra.on, extra.o = true, o end, stop = function() extra.on, extra.car = false, player end,
   update = function(dt, sim, id, bonus) assert(extra.on and dt and sim and type(bonus) == 'boolean') extra.id, extra.bonus, extra.n = id, bonus, (extra.n or 0) + 1 end,
-  known = function(level) extra.known = level end, newCar = nop, jam = nop, spot = nop, outcome = nop, challenge = nop,
+  known = function(level) extra.known = level end, newCar = nop, jam = nop, spot = nop, outcome = nop, raceRoad = function() return extra.road, extra.roadAt, extra.road and 800 end, challenge = nop,
   again = function() extra.again = (extra.again or 0) + 1 end, fields = function(hud) hud.powers = {} end, places = function() return extra.places end, strength = function(p, w) extra.strong = p / w end,
   wanted = function(heat, why) extra.heat = heat if policecommand_boxTest.startOnPlayer then policecommand_boxTest.startOnPlayer({heat = heat}) end return true end,
   racer = function() return extra.near end, makeRoom = function() return true end, cards = nop, raceHold = function() return false end, raceKind = function() return false end, count = nop, reset = nop, raceKey = function() local was = extra.racer or false extra.racer = false return was end, closePage = function() local was = extra.page extra.page = false return was end, ticket = function(money) return 240, {'Speeding: 94 in a 50 zone'} end, over = function(how, money) extra.over = {how, money} end, use = function() extra.used = true end, next = function() extra.nexted = true end}
@@ -406,7 +407,8 @@ do -- the panel of the pump
   heard = {} M.action(true) run(2.25) f = sent.fuel
   check(f.on and f.part > 0.65 and f.part < 0.8 and near(f.litres, (f.part - 0.5) * 60, 1.5) and near(f.cost, f.litres * 1.6, 0.2), string.format('holding it fills up: %.0f %%, %.1f l, $%.2f', f.part * 100, f.litres, f.cost))
   check(heard[1] == 'refuel_start' and heard[2] == 'refuel_loop' and #heard == 2, 'click, then the pump: ' .. table.concat(heard, ' '))
-  M.action(false) run(0.1) local cost, tank = sent.fuel.cost, full
+  local hushed = calls.hushed or 0 M.action(false) run(0.1) local cost, tank = sent.fuel.cost, full
+  check((calls.hushed or 0) > hushed, 'and the pump is quiet at once, not when its sound is over')
   check(heard[3] == 'refuel_end' and not sent.fuel.on, 'letting go stops at once')
   run(2) check(#heard == 3 and full == tank and sent.fuel.cost == cost and near(M.getSave().money, 1500 - cost, 0.02), 'and what was bought stays bought: $' .. cost)
   M.action(true) run(1) speed = 5 run(0.3) check(not sent.fuel.on and sent.fuel.title == nil, 'he drives off: it stops') tank = full run(1) check(full == tank, 'with the key still down as well') M.action(false) speed = 0 run(0.5)
@@ -488,6 +490,17 @@ do -- a given way (a race): without the game's column, and a place he has passed
   M.leadTo(10, 900, 0, 'Checkpoint 1 of 3', {{0, 300, 0}, {0, 600, 0}})
   run(0.1)
   local path = core_groundMarkers.routePlanner.path
+  do -- the way on the small map
+    local was = core_groundMarkers.routePlanner.path
+    core_groundMarkers.routePlanner.path = {{pos = vec3(0, 0, 0)}, {pos = vec3(0, 50, 0)}, {pos = vec3(60, 50, 0)}} run(0.6)
+    check(calls.way and calls.way.points and #calls.way.points == 6 and calls.way.points[5] == 60, 'the directions are on the small map')
+    local routes = {} M.onMinimapRouteOverride(routes) check(#routes == 0, 'the small map of the game draws them by itself')
+    extra.road, extra.roadAt = {at = function(_, s, l) return s, l, 0 end, raceAt = function() return 2 end}, 100 run(0.6)
+    check(calls.way.points[2] == 2 and calls.way.points[1] <= 100 and calls.way.points[#calls.way.points - 1] == 800, 'in a race it is the road of the race')
+    M.onMinimapRouteOverride(routes) check(#routes == 1 and routes[1][#routes[1]].pos.x == 800, 'also on the small map of the game')
+    extra.road, core_groundMarkers.routePlanner.path = nil, was run(0.6)
+    check(calls.way.points == false, 'and then it is gone')
+  end
   check(how.clearPathOnReachingTarget == false and #calls.path == 3 and not path[1].fixed and path[2].fixed and path[4].fixed, 'a given way: no column of the game on it, what is passed is passed')
   M.leadTo(10, 900, 0, 'A racer') check(how.clearPathOnReachingTarget == true, 'to one place: as ever')
   M.leadTo(nil) core_groundMarkers.setPath, core_groundMarkers.routePlanner = before, nil

@@ -1,6 +1,7 @@
--- The heavy unit of the top heat: it appears far up the road, out of sight, and comes head-on as fast as it can. On its way it may change its
--- lane once or twice to come after the suspect, but not in the last moment: whoever dodges late enough gets past. For the rest it only steers
--- for the road, for walls and for what stands in its way. A pair stays on its two lanes.
+-- The heavy unit of the top heat: it appears far up the road, out of sight, and comes head-on as fast as it can. It aims for the suspect all the
+-- way: wherever that goes across the road, it goes too, and it aims for where the suspect will be, not where it is. It weighs three tonnes and more, so it is
+-- always a moment behind, and in the last half second it can no longer turn: whoever swerves then gets past. For the rest it only steers
+-- for the road, for walls and for what stands in its way. Of a pair the one on the suspect's side does that, the other one keeps its lane.
 -- Behind the suspect it brakes late, drives on and is gone as soon as nobody sees it. Two of them come side by side with a gap between them.
 -- Plain numbers and no game calls, so it can be tested outside BeamNG. lib/dispatch.lua sends it, lib/tactics.lua steers it.
 
@@ -15,10 +16,14 @@ local function clamp(v, lo, hi) return v < lo and lo or (v > hi and hi or v) end
 
 M.NEAR, M.FAR = 350, 600       -- m up the road: it starts between these
 M.LEVEL = 10                   -- the heat it comes at
-M.START = 28                   -- m/s it has when it appears
+M.START = 36                   -- m/s it has when it appears
 M.TOP = 70                     -- m/s: more it does not want
-M.LAST = 1.35                  -- s before they meet: from here on it stays in its lane
-local OVER = 3.4               -- m/s to the side while it changes its lane
+M.LAST = 0.5                   -- s before they meet: from here on it goes straight
+M.OVER = 5.5                   -- m/s to the side at most
+local HASTE = 9                -- m/s2: how quickly it gets going to the side
+local LEAD = 0.8               -- s ahead it looks at most for where the suspect will be
+local EDGE = 1.2               -- m from the edge of the road to its middle at least
+local INNER = 1.5              -- m from the middle: closer one of a pair never comes, so there is always a way between them
 local STEP = 12                -- m between two points of its path
 local BEHIND = 420             -- m of its path behind the suspect
 local GAP = 3.7                -- m of road free between two of them: a car and a bit
@@ -61,7 +66,7 @@ function M.plan(ahead, back, x, y, offset, o)
     local len = max(0.1, sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2))
     for m = STEP, 60, STEP do points[#points + 1] = {b[1] + (b[1] - a[1]) / len * m, b[2] + (b[2] - a[2]) / len * m, b[3]} end
   end
-  local most = max(0, found.radius - 1.5)
+  local most = max(0, found.radius - EDGE)
   local shifts = {clamp(-(offset or 0), -most, most)} -- it comes the other way: its right is the suspect's left
   if o.two and found.radius >= WIDE then local s = min(most, GAP * 0.5 + 1.05) shifts = {-s, s} end
   found.points, found.starts, found.most = points, {}, most
@@ -76,38 +81,51 @@ function M.lane(shift, pair)
   if pair then return 'both' end
   return abs(shift) < 0.9 and 'middle' or shift < 0 and 'right' or 'left'
 end
-local WORDS = {both = 'Two of them, stay in the middle', middle = 'Middle of the road', right = 'Right side', left = 'Left side'}
+local WORDS = {both = 'Two of them, go between', one = 'It aims for you, swerve late'}
 
 -- the job for one of them, see Team:soloCommand
--- random: how often it changes its lane (0, 1 or 2 times) and how long it takes to see that the suspect has moved over
+-- random: how long it takes to see what the suspect does
 function M.job(plan, i, half, random)
   local dice = random or math.random
   local shift, pair = plan.starts[i].shift, plan.starts[2] and true or false
   local lane = M.lane(shift, pair)
-  return {job = 'ram', time = 0, line = roadnet.newLine(plan.points), shift = shift, want = shift, most = plan.most or 0, changes = pair and 0 or (dice() < 0.15 and 0 or dice() < 0.6 and 1 or 2), react = 0.3 + 0.5 * dice(), off = 0,
-    pair = pair, half = half, gone = 0, lane = lane, words = WORDS[lane]}
+  return {job = 'ram', time = 0, line = roadnet.newLine(plan.points), shift = shift, want = shift, most = plan.most or 0, react = 0.12 + 0.16 * dice(), rate = 0,
+    pair = pair, half = half, gone = 0, lane = lane, words = WORDS[pair and 'both' or 'one']}
 end
 
--- The lane: does it come after the suspect? Its place across the road is solo.shift
+-- Its place across the road: solo.shift. It follows the suspect until the last moment
 function M.steer(solo, suspect, dt)
-  if (solo.changes or 0) > 0 and not solo.passed and solo.eta and solo.eta > M.LAST then
+  if dt <= 0 then return solo.shift end
+  if not solo.passed and solo.eta and solo.eta > M.LAST then
     local line = solo.line
-    local on, side = (line.done or 0) + (solo.away or 0), 0
+    local on, side, dx, dy = (line.done or 0) + (solo.away or 0), 0, 0, 0
     for _ = 1, 2 do -- where the suspect is on this path, and how far beside it
       on = clamp(on, 0, line.length)
-      local x, y, _, dx, dy = line:at(on)
+      local x, y
+      x, y, _, dx, dy = line:at(on)
       on, side = on + (suspect.x - x) * dx + (suspect.y - y) * dy, (suspect.x - x) * dy - (suspect.y - y) * dx
     end
-    side = clamp(side, -solo.most, solo.most)
-    solo.off = abs(side - solo.want) > 1.4 and solo.off + dt or 0
-    if solo.off > solo.react then
-      solo.want, solo.off, solo.changes, solo.changed = side, 0, solo.changes - 1, (solo.changed or 0) + 1
-      solo.lane = M.lane(side)
-      solo.words = WORDS[solo.lane]
+    -- what it has seen of that, a moment late, and where that leads to
+    local part = min(1, dt / solo.react)
+    local rate = solo.saw and clamp((side - solo.saw) / dt, -12, 12) or 0
+    solo.saw = side
+    solo.rate = (solo.rate or 0) + (rate - (solo.rate or 0)) * part
+    solo.seen = (solo.seen or side) + (side - (solo.seen or side)) * part
+    local goal = clamp(solo.seen + solo.rate * min(LEAD, max(0, solo.eta - M.LAST) + solo.react), -solo.most, solo.most)
+    if solo.pair then
+      local mine = solo.home or (solo.shift < 0 and -1 or 1)
+      solo.home = mine
+      goal = goal * mine > 0.8 and mine * max(INNER, goal * mine) or solo.at0 or solo.shift
+      solo.at0 = solo.at0 or solo.shift
     end
+    solo.want = goal
   end
-  local step = clamp((solo.want or solo.shift) - solo.shift, -OVER * dt, OVER * dt)
-  solo.shift = solo.shift + step
+  -- it leans into it: no jerk, and slow enough at the end not to go too far
+  local left = (solo.want or solo.shift) - solo.shift
+  local fast = min(M.OVER, sqrt(2 * HASTE * abs(left)), abs(left) / max(dt, 0.08))
+  local go = left < 0 and -fast or fast
+  solo.slide = (solo.slide or 0) + clamp(go - (solo.slide or 0), -HASTE * dt, HASTE * dt)
+  solo.shift = clamp(solo.shift + solo.slide * dt, -solo.most, solo.most)
   return solo.shift
 end
 

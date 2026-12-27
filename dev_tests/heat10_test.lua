@@ -83,7 +83,7 @@ local function run(sec, each) for i = 1, sec * 30 do
 local traffic = {lent = function() local l = {} for id in pairs(select(2, ext.getChase()).lent) do if cars[id].far then l[#l + 1] = {id = id} end end return l end, reclaim = function(id) cars[id].far = nil return true end}
 package.loaded['/lua/ge/extensions/beamforspeed/traffic'] = traffic
 ext.city({patrol = function() end, keep = function() return false end}, 3, 1.8, tonumber(os.getenv('RATIO') or 494))
-ext.options({heat = true, startHeat = HEAT, maxCars = 10})
+ext.options({heat = true, startHeat = HEAT, maxCars = 10}) if os.getenv("FEWER") then ext.fewer(tonumber(os.getenv("FEWER"))) end
 assert(ext.prepare()); for _ = 1, 3000 do ext.onUpdate(1 / 60, 1 / 60) if ext.getState() ~= 'garage' then break end end
 for _, p in ipairs(ext.lendPatrols()) do cars[p.id].far = true end
 local made = -1; for _, c in pairs(cars) do if c.model ~= 'spikestrip' then made = made + 1 end end
@@ -137,8 +137,9 @@ local bad = false
 local function check(n, ok) print((ok and 'ok    ' or 'FAIL  ') .. n) bad = bad or not ok end
 check('the police do not hold up the picture', r.smooth)
 local want = ({[3] = 2.4, [5] = 3.6, [7] = 4.8, [10] = 7})[HEAT]
+local few = tonumber(os.getenv('FEWER') or 10) if want then want = math.min(want, few * 0.75) end -- thinned out on purpose
 if want then check(string.format('enough cars: %.1f, wanted %.1f on average', r.on, want), r.on >= want) end
 if HEAT == 10 then
-  check('three or more close by on average', r.near >= 3); check('strips keep coming', r.strips >= 0.5); check('cars out of side roads keep coming', r.sides >= 0.5); check('the heavy unit comes head-on', r.rams >= 0.4)
+  check('three or more close by on average', r.near >= math.min(3, few * 0.3)); check('strips keep coming', r.strips >= 0.5); check('cars out of side roads keep coming', r.sides >= 0.5); check('the heavy unit comes head-on', r.rams >= 0.4)
 end
 print(bad and 'RESULT: FAILURES' or 'RESULT: all ok')

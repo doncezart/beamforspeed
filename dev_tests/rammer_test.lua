@@ -1,4 +1,4 @@
--- The heavy unit that comes head-on: it may change its lane once or twice, but not in the last moment. And nobody plans a box when nobody is near.
+-- The heavy unit that comes head-on: it aims for the suspect all the way, but a swerve in the last moment gets past. And nobody plans a box when nobody is near.
 package.path = 'policecommand/lua/ge/extensions/?.lua;' .. package.path
 local real = require
 function require(n) return real((n:gsub('^/lua/ge/extensions/', ''))) end
@@ -12,40 +12,60 @@ local function path(bend) -- it drives south, the suspect north
   for y = 520, -420, -12 do p[#p + 1] = {bend and bend * math.sin(y / 120) or 0, y, 0} end
   return p
 end
--- dodge(t, eta): where the suspect is across the road. Returns the job, how far apart they pass, and the most it moved sideways in a second
-local function drive(random, dodge, bend, pair)
-  local plan = {points = path(bend), most = 3.5, starts = {{shift = 0}, pair and {shift = 2} or nil}}
-  local solo = rammer.job(plan, 1, nil, random)
-  local u, sus = {x = 0, y = 500, dx = 0, dy = -1, speed = 40}, {x = 0, y = 0, dx = 0, dy = 1, speed = 45}
-  local t, dt, last, side, late = 0, 1 / 60, nil, 0, 0
+-- dodge(t, eta): where the suspect wants to be across the road. It gets there like a car, with 8 m/s2 to the side at most. slow: s the truck needs to do what it is told.
+-- Returns the job, how far apart they are when they meet, and the most the truck moved sideways in a second
+local function drive(dodge, bend, pair, react)
+  local plan = {points = path(bend), most = 4.2, starts = pair and {{shift = -2.9}, {shift = 2.9}} or {{shift = 0}}}
+  local solo, two = rammer.job(plan, 1, nil, dice(react or 0.5)), pair and rammer.job(plan, 2, nil, dice(react or 0.5))
+  local cars = {{solo = solo, x = 0, y = 500, dx = 0, dy = -1, speed = 60}, two and {solo = two, x = 0, y = 500, dx = 0, dy = -1, speed = 60}}
+  local sus = {x = 0, y = 0, dx = 0, dy = 1, speed = 45}
+  local t, dt, side, at, v, late = 0, 1 / 60, 0, 0, 0, 0
   while t < 9 and not solo.passed do
-    local d = solo.line:advance(u.x, u.y)
     sus.y = sus.y + sus.speed * dt
-    sus.x = (bend and bend * math.sin(sus.y / 120) or 0) + dodge(t, solo.eta or 9)
-    local before = solo.want
-    rammer.update(solo, u, sus, dt)
-    local shift = rammer.steer(solo, sus, dt)
-    if solo.want ~= before and solo.eta < rammer.LAST then late = late + 1 end
-    if last then side = math.max(side, math.abs(shift - last) / dt) end
-    last = shift
-    local x, y, _, dx, dy = solo.line:at(d + 40 * dt)
-    u.x, u.y, u.dx, u.dy = x + dy * shift, y - dx * shift, dx, dy
+    local left = dodge(t, solo.eta or 9) - at -- as late as it can it brakes the swerve again
+    local go = left == 0 and 0 or left / math.abs(left) * math.sqrt(2 * 8 * math.abs(left))
+    v = v + math.max(-8 * dt, math.min(8 * dt, go - v)) at = at + v * dt
+    sus.x = (bend and bend * math.sin(sus.y / 120) or 0) + at
+    for _, u in ipairs(cars) do
+      local d = u.solo.line:advance(u.x, u.y)
+      rammer.update(u.solo, u, sus, dt)
+      local want = u.solo.want
+      local shift = rammer.steer(u.solo, sus, dt)
+      if u.solo.want ~= want and u.solo.eta < rammer.LAST then late = late + 1 end
+      u.lies = (u.lies or shift) + (shift - (u.lies or shift)) * math.min(1, dt / 0.25) -- a heavy car: a quarter of a second behind its wheel
+      if u.last then side = math.max(side, math.abs(u.lies - u.last) / dt) end
+      u.last = u.lies
+      local x, y, _, dx, dy = u.solo.line:at(d + u.speed * dt)
+      u.x, u.y, u.dx, u.dy = x + dy * u.lies, y - dx * u.lies, dx, dy
+    end
     t = t + dt
   end
-  return solo, math.abs(sus.x - u.x), side, late
+  local apart = 99
+  for _, u in ipairs(cars) do apart = math.min(apart, math.abs((sus.x - u.x) * u.dy - (sus.y - u.y) * u.dx)) end
+  return solo, apart, side, late, cars
 end
 print('The rammer')
-local early = function(t) return t > 0.8 and 3 or 0 end
-local solo, apart, side, late = drive(dice(0.5), early)
-check(solo.passed and solo.changed == 1 and apart < 0.9, string.format('the suspect changes the lane early: it comes along, %.1f m apart', apart))
-check(side < 3.5 and late == 0, string.format('it moves over with %.1f m/s, never in the last moment', side))
-solo, apart = drive(dice(0.5), function(_, eta) return eta < 1.2 and 3 or 0 end)
-check((solo.changed or 0) == 0 and apart > 2.5, string.format('a late dodge: it goes past, %.1f m apart', apart))
-solo, apart = drive(dice(0.1), early) check((solo.changed or 0) == 0 and apart > 2.5, 'sometimes it does not change at all')
-solo = drive(dice(0.9), function(t) return math.floor(t / 0.9) % 2 == 0 and -3 or 3 end) check(solo.changed <= 2, 'zigzag: twice at most')
-solo = drive(dice(0.5), early, nil, true) check((solo.changed or 0) == 0, 'a pair stays on its lanes')
-solo, apart = drive(dice(0.5), early, 25) check(solo.changed == 1 and apart < 1.3, string.format('in bends too, %.1f m apart', apart))
-solo = drive(dice(0.5), function(t) return t > 0.8 and 30 or 0 end) check(math.abs(solo.want) <= 3.5, 'it never leaves the road for it')
+local HIT = 1.9 -- m from middle to middle: closer than that they touch
+local solo, apart, side, late = drive(function(t) return t > 0.8 and 3 or 0 end)
+check(solo.passed and apart < 0.4, string.format('the suspect changes the lane early: it comes along, %.1f m apart', apart))
+check(side < 6 and late == 0, string.format('it moves over with %.1f m/s, never in the last half second', side))
+solo, apart = drive(function(t) return math.floor(t / 1.1) % 2 == 0 and -3 or 3 end) check(apart < HIT, string.format('swinging from side to side does not help: %.1f m', apart))
+for _, r in ipairs({0, 0.5, 1}) do
+  local line = {}
+  for _, e in ipairs({2.5, 2, 1.6, 1.3, 1.1, 1, 0.9, 0.8, 0.7, 0.6, 0.5}) do
+    local _, a = drive(function(_, eta) return eta < e and 3.5 or 0 end, nil, nil, r)
+    line[#line + 1] = string.format('%.1f s %.1f m', e, a)
+  end
+  print('        swerve before they meet: ' .. table.concat(line, ', '))
+end
+local function past(e, r) local _, a = drive(function(_, eta) return eta < e and 3.5 or 0 end, nil, nil, r) return a end
+check(past(2, 0.5) < HIT and past(1.6, 0.5) < HIT, 'swerve too early and it still gets you')
+check(past(0.9, 0.5) > HIT and past(0.8, 1) > HIT, 'swerve in the last second and it goes past')
+solo, apart = drive(function(t) return t > 0.8 and 3 or 0 end, 25) check(apart < 1, string.format('in bends too, %.1f m apart', apart))
+solo = drive(function(t) return t > 0.8 and 30 or 0 end) check(math.abs(solo.want) <= 4.2 and math.abs(solo.shift) <= 4.2, 'it never leaves the road for it')
+local _, a, _, _, cars = drive(function() return 0 end, nil, true) check(a > HIT + 0.8, string.format('two of them: straight between them is a way, %.1f m to each', a))
+_, a, _, _, cars = drive(function(t) return t > 0.5 and 3.6 or 0 end, nil, true)
+check(a < 0.8 and cars[1].solo.shift < -2.5, string.format('beside them is none: the nearer one comes over (%.1f m), the other one keeps its lane', a))
 
 print('Heat')
 local function chase(speed, events)

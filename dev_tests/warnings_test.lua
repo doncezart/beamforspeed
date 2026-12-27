@@ -19,8 +19,8 @@ end
 do -- the heavy one that comes head-on: announced in time, no sound, over once it is past
   local w, log = new(); local solo = {job = 'ram', line = {}, eta = 12, away = 700, lane = 'left', words = 'Left side'}; local u = {id = 5, s = 700, l = -2, x = -2, y = 700, length = 5, solo = solo, ram = true}
   local S = {suspect = sus(), units = {u}, heat = 10}; local l = w:update(1 / 60, S); check('ram unit: nothing yet 12 s before', #l == 0 and not w.alert)
-  solo.eta, solo.away = 7, 420; l = w:update(1 / 60, S); check('ram unit: 7 s before', #l == 1 and l[1].kind == 'rammer' and l[1].lane == 'left' and l[1].id == 5 and w.alert.text == 'RAMMER AHEAD', w.alert and w.alert.sub)
-  local n = w.alert.n; solo.eta = 2; l = w:update(1 / 60, S); check('ram unit: said once, no sound', w.alert.n == n and #log == 0 and l[1].level > 0.7)
+  solo.eta, solo.away = 7, 420; l = w:update(1 / 60, S); check('ram unit: 7 s before: the words, no sign on the circle', #l == 0 and w.alert.text == 'RAMMER AHEAD', w.alert and w.alert.sub)
+  local n = w.alert.n; solo.eta = 2; l = w:update(1 / 60, S); check('ram unit: said once, no sound', w.alert.n == n and #log == 0 and #l == 0)
   solo.passed = 1; l = w:update(1 / 60, S); check('ram unit: past, no mark any more', #l == 0)
 end
 do -- EMP: charges up, then the hit
@@ -36,6 +36,7 @@ do -- strips, roadblock, interceptor
   site.passed = true; check('gone when it is behind', #w:update(1 / 60, S) == 0)
   local b = {x = 0, y = 600, along = -600, away = 600, eta = 20}; S.sites = {b}; w:update(1 / 60, S); check('roadblock far away: nothing yet', #log == 1); b.away, b.eta = 200, 6.6; w:update(1 / 60, S); check('roadblock near: words, no sound', #log == 1 and w.alert.text == 'ROADBLOCK AHEAD')
   local c = {x = 0, y = 150, along = -150, away = 150, eta = 5, kind = 'chaser'}; S.sites = {c}; w:update(1 / 60, S); check('interceptor: words, no sound', #log == 1 and w.alert.text == 'INTERCEPTOR AHEAD')
+  local d = {x = 0, y = 200, along = -204, away = 204, eta = 7, shut = true}; w, log = new(); S.sites = {d}; w:update(1 / 60, S); check('closed road: says so in time, and what to do', w.alert and w.alert.text == 'ROAD CLOSED AHEAD' and w.alert.sub == 'Take another road, 200 m', w.alert and w.alert.sub)
 end
 do -- out of a side road: nothing while it hides
   local w, log = new(); local u = {id = 3, s = 90, l = 40, x = 40, y = 90, solo = {job = 'side', junction = {}}}; local S = {suspect = sus(), units = {u}}

@@ -5,8 +5,9 @@ import "/ui/modules/apps/BeamForSpeedStyle/style.js"
 import "/ui/modules/apps/BeamForSpeedHud/hud.js"
 import "/ui/modules/apps/BeamForSpeedHud/result.js"
 import "/ui/modules/apps/BeamForSpeedHud/loading.js"
+import "/ui/modules/apps/BeamForSpeedHud/way.js"
 
-let host, front, hud, result, screen, bridge, chase = false
+let host, front, hud, result, screen, way, bridge, chase = false
 const on = {}
 const lua = code => bridge.api && bridge.api.engineLua && bridge.api.engineLua(code)
 
@@ -30,6 +31,9 @@ export function onLoad() {
   setUnits()
   on.BeamForSpeedHud = data => { if (data && data.key) hud.key(data.key); hud.feed(data) }
   on.BeamForSpeedPose = data => hud.pose(data) // with every picture of the game: where the car of a racer is, for the panel beside it
+  way = window.BeamForSpeedWay.create() // the race and the directions on the small map of Velocity UI
+  on.BeamForSpeedWay = data => way.feed(data)
+  on.velocityuiMinimapData = data => way.middle(data)
   on.BeamForSpeedResult = data => result.feed(data)
   on.BeamForSpeedLoading = data => screen.feed(data)
   on.PoliceChaseHud = data => { // the same words the big display gets, here only to know if there is a chase
@@ -44,9 +48,9 @@ export function onLoad() {
 export function onUnload() {
   if (!host) return
   for (const name in on) { bridge.events.off(name, on[name]); delete on[name] }
-  hud.destroy(); result.destroy(); screen.destroy()
+  hud.destroy(); result.destroy(); screen.destroy(); way.destroy()
   host.remove(); front.remove()
-  host = front = hud = result = screen = null
+  host = front = hud = result = screen = way = null
   chase = false
   window.BeamForSpeedHudOnScreen = false
 }

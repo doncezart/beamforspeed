@@ -531,11 +531,11 @@ end
 -- Which way round, forward or back first, and how close to the edge? Returns side, drive, distance to keep, small gaps allowed.
 -- Two wheels on a flat empty shoulder are better than seven little moves; further out is only for roads too narrow for anything else.
 local WIDE = -8              -- m over the edge, in one swing. Only where the ground is known to be flat and empty (road[7] and road[8])
-local TRIES = {{keep = 0.4, extra = 0}, {keep = 0.25, extra = 0.8}, {keep = -1.5, extra = 0.7}, {keep = -2.4, extra = 1.2}, {keep = WIDE, extra = 1.2}, {keep = 0.12, tight = true, extra = 5}}
+local TRIES = {{keep = 0.4, extra = 0}, {keep = 0.25, extra = 0.8}, {keep = -1.5, extra = 2.5}, {keep = -2.4, extra = 5}, {keep = WIDE, extra = 7}, {keep = 0.12, tight = true, extra = 5}}
 local function choose(st, e, cmd, road, side, gx, gy, most)
   local best, bestDrive, bestTry, bestTime
   for i, try in ipairs(TRIES) do
-    if (road or i == 1 or try.tight) and (try.keep > WIDE or max(road[7] or 0, road[8] or 0) > 2.6) then
+    if (road or i == 1 or try.tight) and (try.keep > WIDE or not best and max(road[7] or 0, road[8] or 0) > 2.6) then -- the wide swing over the grass only when nothing else works
       gather(st, e, cmd, try.tight)
       if road then road.keep = try.keep end
       for s = -1, 1, 2 do for drive = e.speed > 0.8 and 1 or -1, e.speed < -0.8 and -1 or 1, 2 do
@@ -582,6 +582,7 @@ end
 -- Open country: flat empty ground on both sides, or no road at all. No need to plan anything there, full lock and round it goes.
 -- The careful way below costs twice the time and is for barriers, slopes, ditches and strips.
 local OPEN = 11.5            -- m of road and flat ground together
+local VERGE = 0.3            -- m of that ground it counts on at each side: the road is where it turns, the grass is for a mistake
 -- somebody else's car within so many metres of the middle of this one. A wreck does not move out of the way: there it has to think first
 local function company(e, cmd, reach)
   local cars = cmd.cars
@@ -594,7 +595,7 @@ end
 local function isOpen(road, cmd, e)
   if cmd.walls and cmd.walls[1] or company(e, cmd, 14) then return false end
   if not cmd.road and not road then return true end
-  return road and road[7] and road[8] and road[5] + road[6] + road[7] + road[8] >= OPEN or false
+  return road and road[7] and road[8] and road[5] + road[6] + min(VERGE, road[7]) + min(VERGE, road[8]) >= OPEN or false
 end
 
 -- metres straight on until the flat ground ends
@@ -604,7 +605,7 @@ local function toEdge(e, road, back)
   local x, y = e.x, e.y
   if back then x, y = x - e.dx * e.length, y - e.dy * e.length end
   local lat, go = (x - road[1]) * road[4] - (y - road[2]) * road[3], (e.dx * road[4] - e.dy * road[3]) * f
-  if go > 0.1 then return (road[6] + (road[8] or 0) - lat) / go elseif go < -0.1 then return (road[5] + (road[7] or 0) + lat) / -go end
+  if go > 0.1 then return (road[6] + min(VERGE, road[8] or 0) - lat) / go elseif go < -0.1 then return (road[5] + min(VERGE, road[7] or 0) + lat) / -go end
   return 99
 end
 
@@ -615,7 +616,7 @@ local function quickTurn(st, e, cmd, ray, piece, angle, dt, road)
     if abs(angle) <= 1.75 or e.speed >= 12.5 then return end
     local side = turnSide(e, cmd, ray, angle)
     local room = e.speed * 0.8 + 3
-    if abs(angle) > 2.1 and e.speed > 6.5 and look(e, cmd, ray, 0, room) >= room and look(e, cmd, ray, side * 0.7, room) >= room and toEdge(e, road) > room then
+    if abs(angle) > 2.1 and e.speed > 6.5 and look(e, cmd, ray, 0, room) >= room and look(e, cmd, ray, side * 0.7, room) >= room and toEdge(e, road) > room and (not road or grip >= 0.5 and roomToSlide(st, e, cmd, ray, side, road)) then -- where it is slippery a slide ends on the grass
       flick = {side = side, time = 0}
       st.flick = flick
     else

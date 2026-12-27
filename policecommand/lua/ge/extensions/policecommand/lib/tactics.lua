@@ -360,6 +360,7 @@ local function room(env, side)
   return env.roomRight + (env.shoulderRight or 0)
 end
 
+local CLOSE = 4 -- so many cars go right up to the suspect. More of them only get in each other's way
 function Team:slots(units, suspect, env)
   local st, play, w = self.style, self.play, suspect.width
   local list = {}
@@ -391,6 +392,7 @@ function Team:slots(units, suspect, env)
     if #units >= 4 then add('side2', 0, wid + gap, true) end
     for i = 5, #units do add('cover' .. i, -len - (8 - 2 * self.fury) * (i - 3), 0) end
   end
+  for i = CLOSE + 1, #list do list[i].s = min(list[i].s, -len - 22 - 12 * (i - CLOSE - 1)) end -- the others wait on the road, each with room to turn
   return list
 end
 
@@ -520,6 +522,10 @@ function Team:command(tracker, u, units, suspect, env, dt)
   local officer, habit = u.officer or AVERAGE, self.habit
   local sure = habit.sure or 0
   if self.flank and self.flank.unit == u then return self:goForFlank(u, self.flank, suspect) end
+  if kind == 'cover' and env.offRoad and not u.strike and not env.lost and suspect.speed < 11 then -- the first four go in after it, that is enough
+    local away = (u.x - suspect.x) ^ 2 + (u.y - suspect.y) ^ 2
+    if away < 70 * 70 and (not u.offRoad or away > 18 * 18) then return self:stay(u, u.offRoad and 'Keeping its distance' or 'Waiting for you on the road') end
+  end
   if play == 'pin' and suspect.speed < 3 then return self:cover(tracker, u, units, suspect, env, kind, dt) end
   u.holding, u.nearFor = nil, 0
   if u.strike and u.strike.kind == 'head' then return self:headOn(u, units, suspect) end
@@ -952,6 +958,13 @@ function Team:clearRoad(tracker, u, units, suspect)
   return not blocks(suspect)
 end
 
+-- It stops where it is and keeps an eye on the suspect
+function Team:stay(u, text)
+  u.push, u.kind, u.goalS, u.goalL, u.lineL, u.limit, u.following, u.lost, u.path = false, 'cover', nil, 0, u.l, nil, nil, nil, nil
+  u.errS, u.errL, u.err, u.holding, u.text = 0, 0, 0, true, text
+  u.aimX, u.aimY, u.aimZ, u.wantSpeed = u.x + u.dx * 10, u.y + u.dy * 10, u.z, 0
+end
+
 -- The suspect stands still: drive up to it, stop a step away from it and stay there. No contact, that only pushes it free.
 function Team:cover(tracker, u, units, suspect, env, kind, dt)
   local halfLen, halfWid = (u.length + suspect.length) * 0.5, (u.width + suspect.width) * 0.5
@@ -961,7 +974,10 @@ function Team:cover(tracker, u, units, suspect, env, kind, dt)
   local where = 'the back'
   if kind == 'front' then goalS, where = halfLen + gap, 'the front'
   elseif kind == 'side' then goalS, goalL, where = 0, u.side * (halfWid + min(gap, 1.2)), 'the ' .. sideWord(u.side) .. ' side'
-  elseif kind == 'cover' then goalS, where = -halfLen - (self.fury > 0 and 6 or 9), 'the road behind' end
+  elseif kind == 'cover' then -- one behind the other. Who is close enough already stays there: turning round or backing up only makes a jam
+    goalS, where = min(-halfLen - (self.fury > 0 and 6 or 9), u.slotS or 0), 'the road behind'
+    if not u.offRoad and abs(u.s) < max(35, -goalS) and abs(u.s) > halfLen + 4 and abs(u.l) < 12 then return self:stay(u, u.s > 0 and 'Covering the road ahead' or 'Covering the road behind') end
+  end
   local x, y, z = tracker:pointAt(goalS, goalL)
   local rx, ry = x - u.x, y - u.y
   local dist, toSuspect = sqrt(rx * rx + ry * ry), sqrt((suspect.x - u.x) ^ 2 + (suspect.y - u.y) ^ 2)
@@ -1906,6 +1922,7 @@ end
 ---------------------------------------------------------------------------------------------------
 
 local TURN_SPACE = 14 -- m, room one car needs to turn round
+local TURN_AIR = 3.2 -- m of road on top of its own length: with less it swings over the grass, or takes half a minute
 local TURN_SLIDE = 0.9 -- s: and at speed it slides on for a while, sideways
 local TOGETHER = 130  -- m: cars this close to each other do not all turn round at the same time
 local TIGHT = 80      -- m around a place where a driver found no room to turn: the others need not try
@@ -1946,7 +1963,7 @@ function Team:roomToTurn(u, env)
   end
   for _, p in ipairs(self.tight) do if self.time - p.time < 120 and (p.x - u.x) ^ 2 + (p.y - u.y) ^ 2 < TIGHT * TIGHT then return false end end
   local half = env.net and env.net:halfWidth(u)
-  return not half or half * 2 > u.length + 1.5
+  return not half or half * 2 > u.length + TURN_AIR
 end
 
 -- Who turns round, and where. One or two at a time, the best placed first; the others make room, and where the road is too
@@ -2112,7 +2129,7 @@ function Team:lookAhead(tracker, units, suspect, env)
   end)
   local at, side, lane, back
   for _, p in ipairs(self.traps) do
-    if p.s > -2 and p.s < (p.opens and clamp(suspect.speed * 3.5, 30, 130) or 150) and not p.gate and (not at or p.s < at) then
+    if p.s > -2 and p.s < (p.opens and clamp(suspect.speed * 3.5, 30, 130) or p.h.shut and clamp(suspect.speed * 2, 30, 70) or 150) and not p.gate and (not at or p.s < at) then
       at, side, lane, back = p.s, p.waitL > p.l and 1 or p.waitL < p.l and -1 or 0, nil, nil
       -- a roadblock: far enough back that the lane is open when they get there, and lined up for it
       if p.opens then lane, back = hazards.through(p, 2), clamp(suspect.speed * 1.6, 8, 45) end

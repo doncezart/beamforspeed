@@ -1393,6 +1393,12 @@ function M.marks(out)
   return n
 end
 
+-- the road of the race, where the player is on it and where it ends
+function M.road()
+  if not race or race.phase == 'after' or not race.track or not race.track.nodes then return end
+  local stop = race.track.goalS or race.checks and race.checks[#race.checks]
+  if stop then return race.track, race.sMe, stop end
+end
 function M.isRunning() return race ~= nil and race.phase ~= 'after' end
 function M.rival() return race and race.id or nil end -- his car: nobody else may take it, move it or remove it
 function M.onBusted() if race and race.phase == 'race' then race.busted = true elseif race and race.phase ~= 'after' then safely('the end', drop, 'No race, the police have you', 'busted') end end

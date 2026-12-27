@@ -85,6 +85,8 @@ local function ring(graph, pos, a, b)
   return false
 end
 
+function M.ring(graph, pos, a, b) work = 200 return ring(graph, pos, a, b) end
+
 -- What is behind a side road? at[n] = place of node n on the path.
 -- Returns 'stub' (nothing), 'loop' and the furthest place where it comes back to our road, or nil: it leads away
 local function behind(graph, pos, at, from, side, least)

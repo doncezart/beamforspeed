@@ -100,15 +100,6 @@
       for (const k of [-0.62, 0.24]) { c.beginPath(); c.moveTo(-s * 0.8, s * (k - 0.3)); c.lineTo(0, s * (k + 0.42)); c.lineTo(s * 0.8, s * (k - 0.3)); c.stroke() }
       c.restore()
     },
-    rammer(c, x, y, s, color) { // a heavy front with its bar, coming at you
-      c.fillStyle = color
-      c.beginPath(); c.moveTo(x - s * 0.62, y - s * 0.95); c.lineTo(x + s * 0.62, y - s * 0.95); c.lineTo(x + s * 0.78, y - s * 0.42); c.lineTo(x + s, y - s * 0.3); c.lineTo(x + s, y + s * 0.4); c.lineTo(x - s, y + s * 0.4); c.lineTo(x - s, y - s * 0.3); c.lineTo(x - s * 0.78, y - s * 0.42); c.closePath(); c.fill()
-      c.fillRect(x - s * 0.9, y + s * 0.3, s * 0.36, s * 0.5); c.fillRect(x + s * 0.54, y + s * 0.3, s * 0.36, s * 0.5)
-      c.fillStyle = "rgba(11,13,16,.92)"
-      c.beginPath(); c.moveTo(x - s * 0.46, y - s * 0.76); c.lineTo(x + s * 0.46, y - s * 0.76); c.lineTo(x + s * 0.56, y - s * 0.42); c.lineTo(x - s * 0.56, y - s * 0.42); c.closePath(); c.fill()
-      for (const k of [-0.42, 0.24]) c.fillRect(x + s * k, y - s * 0.2, s * 0.18, s * 0.6)
-      c.fillRect(x - s * 0.42, y + s * 0.02, s * 0.84, s * 0.15)
-    },
     side(c, x, y, s, a, color) { // a car that comes out from the side
       c.save(); c.translate(x, y); c.rotate(a + PI); icon.car(c, 0, s * 0.28, s * 0.9, s * 1.4, color)
       c.strokeStyle = color; c.lineWidth = s * 0.24; c.beginPath(); c.moveTo(-s * 0.6, -s * 0.72); c.lineTo(0, -s * 1.12); c.lineTo(s * 0.6, -s * 0.72); c.stroke(); c.restore()
@@ -371,7 +362,7 @@
   const mark24 = id => (c, a, col) => sign(c, id, 0, 0, 21, col)
   const KIND = { // the dangers on the circle: the word, the sign
     emp: ["EMP", mark24("d_emp")], grapple: ["Grappler", mark24("d_grapple")], spikes: ["Spikes", mark24("d_spikes")], block: ["Roadblock", mark24("d_block")], cutoff: ["Cut off", mark24("d_cutoff")],
-    ram: ["Ram", (c, a, col) => icon.rams(c, 0, 0, 8.5, a, col)], side: ["Side road", (c, a, col) => icon.side(c, 0, 0, 7.5, a, col)], rammer: ["Rammer", (c, a, col) => icon.rammer(c, 0, 0, 10.5, col)],
+    ram: ["Ram", (c, a, col) => icon.rams(c, 0, 0, 8.5, a, col)], side: ["Side road", (c, a, col) => icon.side(c, 0, 0, 7.5, a, col)],
     chaser: ["Interceptor", mark24("d_chaser")],
   }
   // Places: white signs. What the player is on the way to is orange, a hideout is light blue
@@ -1418,13 +1409,12 @@
           const m = mark("w" + w.k + (w.id !== undefined && w.id !== null ? w.id : ""), "danger"), u = w.id !== undefined && w.id !== null && cars.get(w.id)
           m.a = u && u.sx !== undefined ? bearing(me.sx, me.sy, me.sh, u.sx, u.sy) : Number(w.a) || 0
           m.kind = w.k; m.lv = clamp(Number(w.l) || 0, 0, 1); m.d = Number(w.d) || 0; m.half = room(m, 24); m.pri = 6
-          m.want = w.k === "rammer" ? 1 : 0.42 + 0.58 * m.lv
-          if (w.k === "rammer") m.half = room(m, 30)
+          m.want = 0.42 + 0.58 * m.lv
           ringList.push(m)
         }
         // police cars that come close; one that is about to do something has its danger mark already
         if (!D.idle) for (const u of cars.values()) {
-          if (u.s === "out" || u.s === "ko" || u.s === "block" || u.sx === undefined) continue
+          if (u.s === "out" || u.s === "ko" || u.s === "block" || u.ram || u.sx === undefined) continue // the one that comes head-on has its words and no sign
           const d = hypot(u.sx - me.sx, u.sy - me.sy)
           if (d > NEAR) continue
           let told = false
@@ -1500,8 +1490,8 @@
         m.r = m.r === undefined ? r : near(m.r, r, 14, dt)
         paintMark(m, t, flash)
         const fresh = clamp((t - riskFrom) / 420, 0, 1)
-        const grow = m.risk && !gone ? (1 + 0.32 * (1 - fresh) * (1 - fresh)) * (riskSeen ? 1.06 + 0.06 * sin(t / 62) : 1 + 0.025 * sin(t / 260)) : m.kind === "rammer" && m.type === "danger" ? 1.1 + 0.16 * m.lv + 0.05 * sin(t / (m.lv > 0.6 ? 62 : 150)) : m.type === "danger" ? 0.82 + 0.3 * m.lv + 0.07 * m.lv * sin(t / (m.lv > 0.75 ? 62 : 150)) : 1
-        const in_ = m.type === "danger" && m.kind === "rammer" ? 16 : m.risk ? 4 : 0 // room for the arrow outside of it
+        const grow = m.risk && !gone ? (1 + 0.32 * (1 - fresh) * (1 - fresh)) * (riskSeen ? 1.06 + 0.06 * sin(t / 62) : 1 + 0.025 * sin(t / 260)) : m.type === "danger" ? 0.82 + 0.3 * m.lv + 0.07 * m.lv * sin(t / (m.lv > 0.75 ? 62 : 150)) : 1
+        const in_ = m.risk ? 4 : 0 // room for the arrow outside of it
         const x = (wideHalf + s * (m.r - in_) - SW / 2) * m.unit, y = (half - k * (m.r - in_) - SH / 2) * m.unit
         const style = "translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px)" + (m.type === "cop" ? " rotate(" + m.at.toFixed(3) + "rad)" : grow !== 1 ? " scale(" + grow.toFixed(3) + ")" : "")
         const o = (m.risk && !gone ? m.alpha * (riskSeen ? 0.86 + 0.14 * sin(t / 62) : 0.94 + 0.06 * sin(t / 260)) : m.alpha).toFixed(2)
@@ -1513,8 +1503,8 @@
     function paintMark(m, t, flash) {
       if (m.tick !== tick && m.pic) return // it only fades out
       const danger = m.type === "danger", cop = m.type === "cop"
-      const turned = cop ? 0 : round(m.at * 5), flat = m.flat, far = danger ? (m.kind === "block" || m.kind === "spikes" || m.kind === "rammer" ? short(m.d) : "") : cop ? "" : short(m.d)
-      const pic = cop ? "c" + round(m.close * 12) + "," + min(4, m.n) : (danger ? m.kind + round(m.lv * 16) + !!m.mute : m.kind + m.tone + (m.risk ? "!" + m.risk + (m.beat === undefined ? "" : "b" + m.beat) : "")) + (m.risk || m.kind === "rammer" ? "@" + round(m.at * 24) + (m.hush ? "h" : "") : "") + "," + turned + flat + "," + far
+      const turned = cop ? 0 : round(m.at * 5), flat = m.flat, far = danger ? (m.kind === "block" || m.kind === "spikes" ? short(m.d) : "") : cop ? "" : short(m.d)
+      const pic = cop ? "c" + round(m.close * 12) + "," + min(4, m.n) : (danger ? m.kind + round(m.lv * 16) + !!m.mute : m.kind + m.tone + (m.risk ? "!" + m.risk + (m.beat === undefined ? "" : "b" + m.beat) : "")) + (m.risk ? "@" + round(m.at * 24) + (m.hush ? "h" : "") : "") + "," + turned + flat + "," + far
       if (pic === m.pic) return
       m.pic = pic
       const c = m.c, z = m.unit * (root.devicePixelRatio || 1)
@@ -1529,7 +1519,7 @@
       const a = turned / 5, up = cos(a), ix = flat ? 0 : -sin(a) * clamp((0.8 - abs(up)) / 0.25, 0, 1), iy = flat || up > 0.55 ? 1 : up < -0.55 ? -1 : up / 0.55 // towards the middle, at the top and bottom straight below or above
       m.lw = 0
       const say = (s, size, color, shift) => { // the text stands on the inner side
-        const w = width(c, s, size), x = ix * (23 + w / 2), y = iy * (m.kind === "rammer" ? 36 : 30) + shift
+        const w = width(c, s, size), x = ix * (23 + w / 2), y = iy * 30 + shift
         m.lw = max(m.lw, w)
         c.font = font(size); c.textAlign = "center"; c.lineJoin = "round"; c.lineWidth = 3; c.strokeStyle = DARK(0.7)
         c.strokeText(s, x, y + size * 0.36); text(c, s, x, y + size * 0.36, size, color, "center")
@@ -1537,13 +1527,12 @@
       const point = (r, col, n) => { c.lineJoin = "round"; for (let i = 0; i < (n || 1); i++) { // small arrows outside of the mark that point to where it is
         c.save(); c.rotate(m.at); c.translate(0, -r - i * 5.5); c.beginPath(); c.moveTo(-6 + i, 3.4); c.lineTo(0, -2.6); c.lineTo(6 - i, 3.4); c.lineCap = "round"; c.strokeStyle = "rgba(11,13,16,.7)"; c.lineWidth = 5; c.stroke(); c.strokeStyle = col; c.lineWidth = 2.6; c.stroke(); c.restore() } }
       if (danger) {
-        const heavy = m.kind === "rammer", R = heavy ? 19 : 16
-        const col = m.lv < (heavy ? 0.35 : 0.55) ? AMBER : RED, K = KIND[m.kind] // yellow: it could happen. Red: it is on the way
+        const R = 16
+        const col = m.lv < 0.55 ? AMBER : RED, K = KIND[m.kind] // yellow: it could happen. Red: it is on the way
         disc(c, 0, 0, R, C.glassFull, C.lineHigh)
         if (m.lv > 0.02) { c.strokeStyle = col; c.lineWidth = 3; c.lineCap = "round"; c.beginPath(); c.arc(0, 0, R - 0.5, -PI / 2, -PI / 2 + TAU * m.lv); c.stroke() }
         K[1](c, a, col)
-        if (heavy) point(25, col)
-        const words = (m.lv > 0.45 || heavy) && !m.mute, both = words && far, stack = both ? 8.5 : 0
+        const words = m.lv > 0.45 && !m.mute, both = words && far, stack = both ? 8.5 : 0
         if (words) say(K[0], 16, INK, -stack)
         if (far) say(far, 14, words ? SOFT : INK, stack)
       } else if (m.risk) { // it could come after you for what you do now

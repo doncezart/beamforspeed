@@ -15,20 +15,28 @@ M.START = 15            -- s after the loading screen that do not count: everyth
 M.MOST = 3
 
 M.TRAFFIC = {[0] = 1, 0.9, 0.8, 0.68} -- share of the traffic. A copy costs little, real cars are what is expensive: mostReal() in traffic.lua
-M.POLICE = {[0] = 0, 2, 3, 4}          -- fewer police cars in a chase
+M.POLICE = {[0] = 0, 8, 6, 5}          -- police cars awake in a chase at most, wrecks and all. 0 = as many as the heat says
 
 function M.new() return {ease = 0, frames = 0, time = 0, wait = M.START, slow = 0, good = 0, back = M.BACK, since = 1e9, minute = 0, all = 0, worst = 999, was = 0} end
 
--- returns the new step when it changes
-function M.update(p, dt, paused)
-  if paused or dt <= 0 or dt > 0.5 then return end -- the menu, or something is being loaded
+-- What holds the frame rate back on purpose, as the game reports it: true when the player is in another window (the game then runs at 30), and the limit he has set, or nil
+function M.held(why)
+  if type(why) ~= 'table' then return false end
+  local cap = tonumber(why.fpsCap)
+  return why.backgroundActive == true or why.windowFocused == false, cap and cap > 0 and cap or nil
+end
+
+-- returns the new step when it changes. paused: this frame says nothing about the computer. cap: frames per second it is held at, nil = as fast as it can
+function M.update(p, dt, paused, cap)
+  if paused then p.frames, p.time, p.slow = 0, 0, 0 return end -- the menu, or another window
+  if dt <= 0 or dt > 0.5 then return end -- something is being loaded
   p.frames, p.time, p.all, p.minute = p.frames + 1, p.time + dt, p.all + 1, p.minute + dt
   if p.time < M.WINDOW then return end
   local fps = p.frames / p.time
   p.fps, p.worst = fps, math.min(p.worst, fps)
   p.wait, p.since = p.wait - p.time, p.since + p.time
-  p.slow = fps < M.SLOW and p.slow + 1 or 0
-  p.good = fps > M.FAST and p.good + p.time or 0
+  p.slow = fps < math.min(M.SLOW, (cap or 999) * 0.85) and p.slow + 1 or 0 -- held at 30 by the player himself, 30 is all there can be
+  p.good = fps > math.min(M.FAST, (cap or 999) * 0.94) and p.good + p.time or 0
   p.frames, p.time = 0, 0
   if p.wait > 0 then return end
   if p.slow >= 2 and p.ease < M.MOST then

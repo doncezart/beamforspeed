@@ -36,7 +36,7 @@ M.KINDS = {
   crewcab     = {name = 'crew cab pickup',  model = 'pickup',    config = 'bfs_police_crew',      heat = {3, 5}, weight = 0.6, contact = true, offroad = 0.7, ram = 1.1, bar = true, side = 2.5, pull = 5.5, length = 6, hp = 440, kg = 2640, power = {fast = 0.55, offroad = 0.7, heavy = 0.75}},
   offroader   = {name = 'off-road SUV',     model = 'roamer',    config = 'bfs_police_offroad',   heat = {3, 5}, weight = 0.6, contact = true, offroad = 1, ram = 1, bar = true, side = 2.5, pull = 5.5, block = 0.3, length = 5.3, hp = 440, kg = 2760, power = {fast = 0.55, offroad = 0.95, heavy = 0.75}},
   -- The one that comes head-on at the top heat, see rammer.lua. It does nothing else as long as there is somebody else for it
-  ram         = {name = 'heavy ram unit',   model = 'starlander', config = 'slantback_hardtop_police', heat = {5, 5}, weight = 0, only = 'ram', contact = true, offroad = 0.5, ram = 1.3, bar = true, length = 5.1, width = 2.05, hp = 186, kg = 3095, power = {fast = 0.4, offroad = 0.5, heavy = 0.9}},
+  ram         = {name = 'heavy ram unit',   model = 'starlander', config = 'bfs_police_ram',       heat = {5, 5}, weight = 0, only = 'ram', contact = true, offroad = 0.5, ram = 1.5, bar = true, length = 5.2, width = 2.1, hp = 340, kg = 3980, power = {fast = 0.4, offroad = 0.5, heavy = 1}},
   plough      = {name = 'ram truck',        model = 'md_series', config = 'md_60_armored_ramplow', heat = {5, 5}, weight = 0, contact = true, ram = 2, bar = true, side = 3, pull = 3.5, most = 12.5, slow = true, length = 8, hp = 565, kg = 10131, power = {fast = 0.05, offroad = 0.15, heavy = 1}},
 }
 

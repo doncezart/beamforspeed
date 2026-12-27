@@ -583,7 +583,7 @@ local function saveResults(extra)
   jsonWriteFile(savedFile, {
     version = 8, level = getCurrentLevelIdentifier(), passRule = {error = HOLD_ERROR, time = HOLD_TIME}, tries = list,
     traceColumns = {'time', 'suspectSpeed', 'suspect x', 'y', 'heading', 'then for each unit: metres ahead of suspect', 'metres right of it', 'speed', 'wanted speed', 'driver (0 driving, 1 avoiding, 2 backing or unstuck, 3 turning)', 'x', 'y (a new car takes over the columns of the one it replaces)'},
-    heatLogColumns = {'time', 'heat', 'level', 'seconds out of sight', 'police cars', 'grip', 'ground', 'suspect gets driven by its way out'},
+    heatLogColumns = {'time', 'heat', 'level', 'seconds out of sight', 'police cars', 'grip', 'ground', 'suspect gets driven by its way out', 'frames per second', 'longest frame in ms', 'physics and vehicle Lua of one frame in ms', 'police awake with wrecks', 'most of them allowed when the computer is slow (0 = as planned)', 'police within 40 m', 'police off the road'},
     freezesColumns = {'time', 'seconds the picture stood still'},
     hazardsColumns = {'time', 'what', 'x', 'y', 'direction x', 'y', 'half width', 'suspect metres away'},
     jobLogColumns = {'time', 'unit', 'what it is doing for the team'},
@@ -651,6 +651,23 @@ local function crewList()
     list[i] = {name = u.name, seat = u.seat, car = u.kind, lead = u.lead and true or nil, officer = o and (o.word or o.kind or o.name) or nil}
   end
   return list
+end
+
+-- How the computer copes, once a second in the recording: a full game log cannot hide it there
+local pace = {time = 0, frames = 0, worst = 0, raw = {}}
+M.countFrame = function(dtReal) pace.time, pace.frames, pace.worst = pace.time + dtReal, pace.frames + 1, math.max(pace.worst, dtReal) end
+M.frameLine = function()
+  local fps, worst = pace.time > 0 and math.floor(pace.frames / pace.time + 0.5) or 0, math.floor(pace.worst * 1000 + 0.5)
+  pace.time, pace.frames, pace.worst = 0, 0, 0
+  pcall(function() Engine.Debug.getLastPerformanceMetrics(pace.raw) end)
+  local close, off = 0, 0
+  for _, u in ipairs(units) do
+    if not u.gone and u.x and suspect and suspect.x then
+      if (u.x - suspect.x) ^ 2 + (u.y - suspect.y) ^ 2 < 1600 then close = close + 1 end
+      if u.offRoad and not u.out then off = off + 1 end
+    end
+  end
+  return fps, worst, math.floor((tonumber(pace.raw.PhysicsAndVLUA) or 0) * 10 + 0.5) / 10, desk and desk:awake() or #units, chase.fewer or 0, close, off
 end
 
 local function summary(reason)
@@ -1394,7 +1411,7 @@ local function updateHeat(active, vx, vy, dt)
   heatTimer = heatTimer - dt
   if heatTimer <= 0 and #try.heatLog < 1200 then
     heatTimer = 1
-    try.heatLog[#try.heatLog + 1] = {math.floor(try.time + 0.5), math.floor(heat.points * 10) / 10, heat.level, math.floor(chase.unseen), #active, math.floor((suspect.grip or 1) * 100) / 100, suspect.ground or '', suspect.breakout or ''}
+    try.heatLog[#try.heatLog + 1] = {math.floor(try.time + 0.5), math.floor(heat.points * 10) / 10, heat.level, math.floor(chase.unseen), #active, math.floor((suspect.grip or 1) * 100) / 100, suspect.ground or '', suspect.breakout or '', M.frameLine()}
   end
 end
 
@@ -1544,6 +1561,11 @@ local function updateRun(dtReal, dtSim)
         retire(i, 'Flipped over, disabled')
       elseif u.finished and not u.broken and suspect.speed < 5 and (u.x - x) ^ 2 + (u.y - y) ^ 2 < 45 * 45 then
         u.finished, u.fit = nil, nil -- it stands because the suspect stands: that is how an arrest looks
+      elseif u.finished and not team.caught and not u.broken and desk and (u.x - x) ^ 2 + (u.y - y) ^ 2 > 80 * 80 and not M.seen(u.x, u.y, u.z) then
+        -- it got nowhere and nobody sees it: back to the garage, it does not stay there as a wreck
+        try.out[#try.out + 1] = {time = try.time, unit = u.name, why = 'Getting nowhere, taken out unseen', x = u.x, y = u.y}
+        u.finished, u.fit = nil, nil
+        desk:leave(u, i)
       elseif u.finished and not team.caught then
         retire(i, u.broken and 'Broken down, disabled' or 'Getting nowhere, disabled')
       end
@@ -1631,6 +1653,7 @@ local function updateRun(dtReal, dtSim)
   end
 
   try.time, try.realTime, try.frames = try.time + dtSim, try.realTime + dtReal, try.frames + 1
+  M.countFrame(dtReal)
   if dtReal > 0.15 and #try.freezes < 200 then try.freezes[#try.freezes + 1] = {math.floor(try.time * 10) / 10, math.floor(dtReal * 100) / 100} end
   try.speedSum = try.speedSum + suspect.speed * dtSim
   if suspect.speed < 5 then allIn = false end -- standing in formation is not holding a box
@@ -1962,7 +1985,8 @@ M.options = function(o)
   if o.minds ~= nil then policeMindPtr[0], suspectMindPtr[0] = o.minds, o.minds end
 end
 M.getChase = function() return chase, desk, team end
-M.fewer = function(n) chase.fewer = n and n > 0 and n or nil end -- so many police cars less than planned: the computer cannot keep up
+M.racing = function(yes) chase.racing = yes or nil end -- nobody closes a road then: the race needs it
+M.fewer = function(n) chase.fewer = n and n > 0 and n or nil end -- so many police cars at most, wrecks and all: the computer cannot keep up. 0 = as planned
 M.stop = stop
 M.freed = function() if state == 'run' and mode == 'player' and try and team and team.caught then try.freed = true end end -- he has closed the page after an arrest
 M.getResults = function() return results end

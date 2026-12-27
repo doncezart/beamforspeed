@@ -163,6 +163,7 @@ function M.raceHold(down) return life.raceHold(down) end
 function M.raceKind() return life.raceKind() end
 function M.cards(dt) if M.trafficOn and traffic then life.cards(dt) end end
 function M.challenge(c) if not M.trafficOn or not traffic then return false, 'Not without traffic' end return life.challenge(c) end
+function M.raceRoad() return life.raceRoad() end
 function M.outcome() return life.outcome() end -- once after every race: {id = of the rival or nil, how}
 function M.places(far) return life.places(far) end
 function M.racer(x, y) return traffic and M.trafficOn and safely('The nearest racer', traffic.nearest, 'racer', x, y, 2500) or nil end

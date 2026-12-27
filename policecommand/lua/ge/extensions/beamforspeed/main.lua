@@ -24,7 +24,7 @@ local logTag = 'beamforspeed_main'
 local SAVE = 'settings/beamforspeed/save.json'
 local TICK, SEND, RENEW = 0.2, 0.05, 0.25 -- s between two looks around, two messages to the display, two words to the car
 local TAP = 0.25                          -- s: a shorter press is a tap
-local PUMP_START, PUMP_LOOP = 1.0, 2.0   -- s: the click of the nozzle until the pump runs, and one piece of its sound
+local PUMP_START, PUMP_LOOP = 0.22, 2.0   -- s: the click of the nozzle until the pump runs, and one piece of its sound
 local HOLD = {settle = 0.7, repair = 0.6, spray = 0.6, job = 0.6, tuning = 0.6, cars = 0.6} -- s to hold the key
 local PICK, WAY = 4, 0.25                 -- s the picker of places stays open after a tap, and until the road there is worked out
 local STILL = 1.2                         -- m/s counts as stopped
@@ -102,7 +102,9 @@ local function ear(name)
   if not FS:fileExists(file) then return end -- a copy of the mod without this sound stays silent
   local ok, id = pcall(function() return Engine.Audio.intercomPlayPacenote({filename = file}) end)
   if not ok or not id then pcall(Engine.Audio.playOnce, 'AudioGui', file, {volume = 1}) end
+  return ok and id or nil -- to stop it early: hush
 end
+local function hush(id) if type(id) == 'number' then pcall(function() Engine.Audio.intercomStopPacenote(id) end) end end
 
 local function safely(what, fn, ...)
   local ok, err = pcall(fn, ...)
@@ -538,7 +540,7 @@ local function pour(dt)
     ear('refuel_start')
   elseif pump.loopIn <= 0 then
     pump.loopIn = pump.loopIn + PUMP_LOOP
-    ear('refuel_loop')
+    pump.last, pump.sound = pump.sound, ear('refuel_loop') -- the end of one piece lies under the beginning of the next
   end
   me.full, poured, pourIn = math.min(1, me.full + add), poured + add, pourIn - dt
   me.dry = me.dry or wasEmpty
@@ -560,6 +562,8 @@ local function flush() -- the rest that is paid but not in the tank yet, and an 
   poured, pourIn, me.filling = 0, 0, false
   if pump.on then
     pump.on, sendIn = false, 0
+    hush(pump.last) hush(pump.sound) -- the pump stops with the click, not when its piece is over
+    pump.last, pump.sound = nil, nil
     ear('refuel_end')
     purse.dirty = true
   end
@@ -1285,9 +1289,25 @@ local function drawWindow()
   look.pop()
 end
 
+-- the way on the small map
+local smallmap = require('/lua/ge/extensions/beamforspeed/lib/smallmap')
+M.smallWay = smallmap.new()
+local function sendWay(points) guihooks.trigger('BeamForSpeedWay', {points = points}) end
+local function drawWay(dt)
+  local planner = core_groundMarkers and core_groundMarkers.routePlanner
+  local road, s, stop = extras.raceRoad()
+  smallmap.update(M.smallWay, dt, road, s, stop, planner and planner.path, vec3, sendWay)
+end
+M.onMinimapRouteOverride = function(routes) -- the game asks: what else is there to draw?
+  local rest = on and smallmap.rest(M.smallWay)
+  if rest and rest[2] then routes[#routes + 1] = rest end
+end
+
 M.onUpdate = function(dtReal, dtSim)
   if windowOpen[0] and getCurrentLevelIdentifier() then drawWindow() end
   if on then safely('Beam for Speed', update, dtReal, dtSim) if not visit and not shop then extras.cards(dtReal) end end
+  if on then safely('The way on the small map', drawWay, dtReal)
+  elseif M.smallWay.sent ~= '' then M.smallWay = smallmap.new() sendWay(false) end
   if M.roadView then safely('The road view', M.roadView.update, dtSim) end
 end
 -- right before the picture is drawn, after the physics: only here the car is where it will be seen

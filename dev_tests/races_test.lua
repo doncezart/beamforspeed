@@ -523,6 +523,14 @@ do
   lead({route = road, s = 340}) -- both have come a bit further
   check(races.info().kind == 'sprint' and races.info().phase == 'race' and not races.nextKind(), 'and that one it is')
   check(#GATE == 4 and not GATE[3].hidden, 'the gate stands at the finish')
+  do -- his way on the small map
+    local track, s, stop = races.road()
+    local x, y = track:at(s, track:raceAt(s))
+    check(sqrt((x - W.me.x) ^ 2 + (y - W.me.y) ^ 2) < 12 and stop > s and stop <= track.length, string.format('the small map gets the road of the race: %.0f m to go', stop - s))
+    local small = lib('smallmap') local o, sent = small.new(), nil
+    small.update(o, 1, track, s, stop, nil, vec3, function(p) sent = p end)
+    check(sent and #sent >= 4 and #small.rest(o) > 10, #sent / 2 .. ' points of it are enough')
+  end
   do -- the column of light: over the place he goes to, it stands still while the player drives, and it is gone with the race
     local before, spots, n = debugDrawer, {}, 0
     debugDrawer = {drawCylinder = function(_, a, b) n = n + 1 spots[string.format('%.1f %.1f', a.x, a.y)] = true assert(b.z > a.z + 500 and a.x == b.x) end}

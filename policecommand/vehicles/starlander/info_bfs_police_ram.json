@@ -1,0 +1,23 @@
+{
+  "Config Type": "Police",
+  "Fuel Type": "Diesel",
+  "Propulsion": "ICE",
+  "Population": 1,
+  "defaultPaintName1": "Black",
+  "Configuration": "Police Ram Unit (A)",
+  "Description": "Armoured police truck with a bull bar, armoured doors and glass, guards on every window and the strongest turbo. Built to come at you head-on.",
+  "Drivetrain": "AWD",
+  "Transmission": "Automatic",
+  "Induction Type": "Turbo",
+  "Body Style": "SUV",
+  "InsuranceClass": "commercial",
+  "Power": 340,
+  "Torque": 950,
+  "Weight": 3980,
+  "Value": 118000,
+  "Years": {
+    "min": 1993,
+    "max": 2002
+  },
+  "Weight/Power": 11.71
+}

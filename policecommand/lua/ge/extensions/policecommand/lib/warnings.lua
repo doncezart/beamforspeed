@@ -1,7 +1,7 @@
 -- What is about to happen to the driver of the suspect's car, a moment before it does: for the ears (a sound that gets faster or higher
 -- the closer it is), for the circle on the display and for the big words at the top. Plain tables and no game calls.
 --   local w = warnings.new(play)      play(name) plays art/sound/policecommand_fx/<name>.ogg
---   w:update(dt, S) -> list of {kind, level 0..1, eta s or nil, x, y, id, lane = 'left' 'middle' 'right' 'both' (rammer: where it comes)}; the same list every time, so do not keep it
+--   w:update(dt, S) -> list of {kind, level 0..1, eta s or nil, x, y, id}; the same list every time, so do not keep it
 --   w.alert = {n, text, sub, tone} or nil
 -- S: suspect, units, sites, gadgets, heat (level), lost (they do not know where it is), caught. A car that hides in a side road is no
 -- warning until it moves off.
@@ -15,10 +15,10 @@ local function clamp(v, a, b) return v < a and a or v > b and b or v end
 
 local NEAR = 9            -- m from its nose to the suspect's tail: from here on lining up counts
 local EMP_NEAR = 12       -- m, the same for the bump with the EMP
-local SOON = {rammer = 8, spikes = 8, block = 7, chaser = 6, side = 4} -- s before it: from here on it shows on the circle
+local SOON = {rammer = 8, spikes = 8, block = 7, chaser = 6, side = 4} -- s before it: from here on it shows on the circle. The rammer has only its words, no sign
 local CHARGE = 0.31       -- s between two pieces of this sound, they overlap
 local RATCHET = {0.95, 0.5} -- s between two cranks of the grappler, just begun and about to fire
-local ORDER = {emp = 9, grapple = 8, rammer = 8.5, side = 7, ram = 6, spikes = 5, cutoff = 4, block = 3, chaser = 2}
+local ORDER = {emp = 9, grapple = 8, side = 7, ram = 6, spikes = 5, cutoff = 4, block = 3, chaser = 2}
 
 function M.new(play)
   return setmetatable({play = play or function() end, list = {}, pool = {}, time = 0, chargeIn = 0, ratchetIn = 0, told = setmetatable({}, {__mode = 'k'}), heard = setmetatable({}, {__mode = 'k'}), n = 0, words = {}}, Warnings)
@@ -39,7 +39,7 @@ function Warnings:add(kind, level, eta, x, y, id)
   local n = #self.list + 1
   local w = self.pool[n] or {}
   self.pool[n], self.list[n] = w, w
-  w.kind, w.level, w.eta, w.x, w.y, w.id, w.lane = kind, clamp(level, 0, 1), eta, x, y, id, nil
+  w.kind, w.level, w.eta, w.x, w.y, w.id = kind, clamp(level, 0, 1), eta, x, y, id
   return w
 end
 
@@ -63,7 +63,6 @@ function Warnings:update(dt, S)
       if solo and solo.job == 'ram' then
         local eta = solo.eta or 99
         if not solo.passed and not u.joining and eta < SOON.rammer then
-          self:add('rammer', max(0.1, 1 - eta / SOON.rammer), eta, u.x, u.y, u.id).lane = solo.lane
           if not told[solo.line] then
             told[solo.line] = true
             if not solo.pair or not self.pairAt or self.time - self.pairAt > 12 then
@@ -105,6 +104,7 @@ function Warnings:update(dt, S)
         told[site] = true
         if kind == 'spikes' then play(kind) end -- the words are enough for a roadblock and an interceptor
         if kind == 'spikes' then self:say('SPIKES AHEAD', string.format('%s side, %d m', (site.lane or 1) > 0 and 'Right' or 'Left', tens(away)), 'danger')
+        elseif site.shut then self:say('ROAD CLOSED AHEAD', string.format('Take another road, %d m', tens(away)), 'danger')
         elseif kind == 'block' then self:say('ROADBLOCK AHEAD', string.format('%d m', tens(away)), 'danger')
         else self:say('INTERCEPTOR AHEAD', string.format('%d m, it waits for you', tens(away)), 'danger') end
       end

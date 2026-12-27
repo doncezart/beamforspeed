@@ -32,6 +32,7 @@ local rammer = require('/lua/ge/extensions/policecommand/lib/rammer')
 
 local sqrt, abs, min, max = math.sqrt, math.abs, math.min, math.max
 
+M.MOST = 10                    -- police cars awake at the same time at most, wrecks and all: with more even a fast computer drops to 30 frames per second
 M.SEATS = 14                   -- police cars in the chase at most, whatever the settings say. The radio has voices for the first eight
 local SPARE = 5                -- cars in the garage on top of the ones that chase
 local ENOUGH, FEW = 3, 6       -- of these spare cars so many are made whatever the memory says: without them a chase runs dry. FEW: for so
@@ -39,6 +40,7 @@ local ENOUGH, FEW = 3, 6       -- of these spare cars so many are made whatever 
 local CAR_GB, KEEP_GB = 0.35, 2 -- memory one car takes, and what has to stay free
 local CITY = 17                -- cars in the garage of the city, patrol cars and all, when there is memory for them: all seats and three more
 local CITY_GB, CITY_KEEP = 0.3, 1.1 -- measured there: 0.3 GB a car, also for a second one of the same model. The traffic takes another 0.4 GB on top
+local PAUSE, PAUSE_SLOW = 5, 9  -- s between two cars that join, once enough of them chase; the second when the computer cannot keep up
 local HOPELESS, HOPELESS_TIME = 350, 12 -- m and s: this car will not catch up any more
 local WALK = 4                 -- s until somebody has dragged away a strip that nobody holds
 local WANTED = {long = 1, short = 2} -- strips in the garage
@@ -103,7 +105,8 @@ end
 
 function Dispatch:seat(slot)
   local units = self.S.units
-  if slot then return slot end
+  -- its wreck may have been sent somewhere else in the meantime and its seat given away: whoever sits there would be on the road for good, unknown to everybody
+  if slot and not (units[slot] and not units[slot].out) then return slot end
   for i, u in ipairs(units) do if u.gone then return i end end
   if #units < M.SEATS then return #units + 1 end
 end
@@ -125,6 +128,13 @@ function Dispatch:counts()
     end
   end
   return on, have
+end
+
+-- Cars that cost computing time: those that chase and the wrecks they left behind
+function Dispatch:awake()
+  local n = 0
+  for _, list in ipairs({self.S.units, self.S.wrecks}) do for _, u in ipairs(list) do if not u.gone then n = n + 1 end end end
+  return n
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -411,11 +421,13 @@ function Dispatch:enter(slot, kind, id, length, width, x, y, z, dx, dy)
 end
 
 -- out of the chase without a wreck: the car is hidden and can come back somewhere else
-function Dispatch:leave(u)
+-- slot: somebody else gets its seat. Only needed without heat, with heat the desk fills up by itself (see update)
+function Dispatch:leave(u, slot)
   u.out, u.gone, u.doing, u.solo, u.slot, u.goalS, u.goalX, u.cars, u.path = true, true, nil, nil, nil, nil, nil, nil, nil
   self.G.command(u.id, M.RELEASE)
   self:stock(u.id, u.car, u.length, u.width)
   self:leaders()
+  if slot and self.S.replace and not self.S.heat then self.S.replacements[#self.S.replacements + 1] = {slot = slot, wait = 6} end
 end
 
 -- The road from the suspect on, or back the way it came. One-way roads only give the legal direction: then the answer is nil,
@@ -438,10 +450,11 @@ function Dispatch:spare()
   local best, far, pack = nil, 0, 0
   for _, u in ipairs(S.units) do if not u.out and not (u.solo and JOBS[u.solo.job]) then pack = pack + 1 end end
   local crowded = S.heat and (pack > min(heats.PLAN[S.heat.level].size, S.maxCars) or (S.fewer or S.decoy) and self:counts() > self:most())
+  local near = S.fewer and crowded and 62 or crowded and 90 or 999
   for _, u in ipairs(S.units) do
     if not u.out and not u.joining and u.x and not (u.solo and JOBS[u.solo.job]) then
       local away = gap(u, S.suspect)
-      local enough = (u.behindFor or 0) > 5 and 220 or crowded and 90 or 999
+      local enough = min((u.behindFor or 0) > 5 and 220 or 999, near)
       if away < enough then away = 0 end
       if away > far and not self.G.seen(u.x, u.y, u.z) then best, far = u, away end
     end
@@ -469,7 +482,8 @@ function Dispatch:frontCar(on)
   if not plan or plan.done or not plan.call or S.lost or S.suspect.speed < 9 then return end
   for _, r in ipairs(S.replacements) do if r.box then return end end
   for _, u in ipairs(S.units) do if not u.out and u.solo and u.solo.job == 'lead' then return end end
-  if on >= S.maxCars or not next(self:available()) then -- everybody is busy: the one furthest back is of no use to a box
+  local full = on >= S.maxCars or self:awake() + #S.replacements >= self:most() -- wrecks take up room as well
+  if full or not next(self:available()) then -- everybody is busy: the one furthest back is of no use to a box
     local best, far = nil, 60
     for _, u in ipairs(S.units) do
       if not u.out and not u.joining and u.x and u ~= plan.beside and u ~= plan.rear and not (u.solo and JOBS[u.solo.job]) then
@@ -477,7 +491,7 @@ function Dispatch:frontCar(on)
         if away > far and not self.G.seen(u.x, u.y, u.z) then best, far = u, away end
       end
     end
-    if best then self:leave(best) elseif on >= S.maxCars then return end
+    if best then self:leave(best) elseif full then return end
   end
   table.insert(S.replacements, {wait = 0.1, ahead = true, box = plan})
 end
@@ -497,7 +511,7 @@ function Dispatch:leftBehind(on)
   self.alone = nearest > ALONE and S.team.fled and not S.lost and S.suspect.speed > 14 and (self.alone or 0) + 1 or 0
   if self.alone < ALONE_TIME then return end
   for _, r in ipairs(S.replacements) do if r.ahead then return end end
-  if on >= S.maxCars or not next(self:available()) then
+  if self:awake() >= min(S.maxCars, self:most()) or not next(self:available()) then
     if not last then return end
     self:leave(last)
   end
@@ -608,8 +622,17 @@ function Dispatch:most()
   local plan = S.heat and heats.PLAN[S.heat.level]
   local total = plan and plan.total or 99
   if S.decoy then total = max(2, math.ceil(total / 2)) end -- half of them follow somebody else
-  if S.fewer and total > 8 then total = max(8, total - S.fewer) end -- the computer cannot keep up: see beamforspeed/lib/pace.lua
-  return min(total, S.maxCars + (plan and plan.total and 4 or 2), M.SEATS)
+  if S.fewer then total = min(total, S.fewer) end -- the computer cannot keep up: see beamforspeed/lib/pace.lua
+  return min(total, S.maxCars + (plan and plan.total and 4 or 2), M.MOST)
+end
+
+-- At speed they fall behind quickly: then others have to come at once. Round a slow suspect that only makes a crowd
+function Dispatch:rushed() return not self.S.fewer and self.S.suspect and (self.S.suspect.speed or 0) > 18 or false end
+
+-- So many chase in any case, also when wrecks take up the rest
+function Dispatch:floor()
+  local plan = self.S.heat and heats.PLAN[self.S.heat.level]
+  return min(plan and plan.least or 0, self.S.fewer and 3 or 9)
 end
 
 -- how many of them work up the road and do not chase, and how many stand ready in the garage
@@ -630,18 +653,21 @@ end
 function Dispatch:keepsBack(pack)
   local S = self.S
   local plan = S.heat and heats.PLAN[S.heat.level]
-  if not plan or not plan.support or pack < plan.least then return false end
+  if not plan or not plan.support then return false end
+  -- few seats because of the computer: without one or two kept free there would never be a roadblock or a strip
+  if S.fewer and pack >= self:floor() and self:awake() + #S.replacements >= self:most() - max(0, (S.fewer >= 8 and 2 or 1) - self:special()) then return true end
+  if pack < plan.least then return false end
   return self:ready() <= max(0, min(plan.hold, (self.idleFor or 0) > 25 and 1 or 9) - self:special())
 end
 
 -- how many seats are left for cars that are not part of the pack
 function Dispatch:room()
-  local on = self:counts()
-  return self:most() - on - #self.S.replacements
+  return self:most() - self:awake() - #self.S.replacements
 end
 
 -- Cars and strips at a place on the road. spot: see support.block. Returns the site and the names, or nil
-function Dispatch:build(spot, points, most)
+-- shut: from edge to edge, see support.across
+function Dispatch:build(spot, points, most, shut)
   local S, G = self.S, self.G
   local offset = S.tracker.roadOffset
   local lane = offset and abs(offset) > 0.6 and (offset > 0 and 1 or -1) or G.side() -- the side it drives on, not the side it should
@@ -654,12 +680,13 @@ function Dispatch:build(spot, points, most)
     for _, c in ipairs(self.hidden) do if c.car == kind and c.length then sizes[i] = {c.length, c.width or 1.95} break end end
   end
   if not kinds[1] then return end
-  local places
-  local lunges = support.lunge(sizes[1], spot.radius, lane, spot.left, spot.right)
+  local places = shut and support.across(sizes, spot.radius, spot.left, spot.right)
+  if shut and not places then return end
+  local lunges = not shut and support.lunge(sizes[1], spot.radius, lane, spot.left, spot.right)
   if lunges and self.random() < (S.heat and heats.PLAN[S.heat.level].lunge or 0) then places = {lunges}
-  else places = support.layout(sizes, spot.radius, lane, spot.left, spot.right) end
+  elseif not shut then places = support.layout(sizes, spot.radius, lane, spot.left, spot.right) end
   local site = {x = spot.x, y = spot.y, z = spot.z, dx = spot.dx, dy = spot.dy, radius = spot.radius, left = spot.left, right = spot.right,
-    kind = places[1].close and 'anticipating' or 'static', cars = {}, strips = {}, line = onward(points, spot.x, spot.y, spot.z, 90), lane = lane}
+    kind = places[1].close and 'anticipating' or 'static', cars = {}, strips = {}, line = onward(points, spot.x, spot.y, spot.z, 90), lane = lane, shut = shut}
   local x, y, z, dx, dy = spot.x, spot.y, spot.z, spot.dx, spot.dy
   local names = {}
   for i, p in ipairs(places) do
@@ -667,7 +694,7 @@ function Dispatch:build(spot, points, most)
     local u = self:join(nil, kinds[i], x + dy * p.aside + dx * p.along, y - dx * p.aside + dy * p.along, z, dx * c + dy * s, dy * c - dx * s)
     if u then
       u.solo = {job = 'post', time = 0, site = site, home = p.aside, rest = p.rest, close = p.close, px = u.x, py = u.y, nx = u.dx, ny = u.dy}
-      u.text = 'Roadblock'
+      u.text = shut and 'Closing the road' or 'Roadblock'
       site.cars[#site.cars + 1], names[#names + 1] = u, u.name
     end
   end
@@ -734,9 +761,36 @@ function Dispatch:spikes()
   return true
 end
 
+-- The road straight on is closed right behind a junction, from edge to edge: it has to take another one. Never in a race, its road is
+-- the only one there
+local SHUT_FROM, SHUT = 5, 0.45 -- from this heat on, share of the roadblocks
+function Dispatch:closedRoad()
+  local S, G = self.S, self.G
+  local sus = S.suspect
+  if not S.graph or S.racing then return false end
+  local road = self:road(1, 760)
+  if not road or not road.nodes then return false end
+  local spot = support.shut(S.graph, S.positions, road, sus.x, sus.y, sus.speed, {free = function(...) return self:free(...) end, seen = G.seen, edges = G.edges, clear = G.clear,
+    ring = function(a, b) local e = (S.graph[a] or {})[b] return e and e.oneWay and funnel.ring(S.graph, S.positions, a, b) end,
+    radius = function(...) return G.radius(...) or road.radius end})
+  if not spot then return false end
+  local need = support.cars(spot.radius)
+  local pack = self:counts() - self:special()
+  local seats = self:most() - (self:awake() - pack) - self:floor() -- those that have to chase in any case keep theirs
+  while self:room() < min(need, seats) and self:spare() do end
+  seats = min(need, seats, self:room())
+  if seats < 2 then return false end
+  local site, names = self:build(spot, road.points, seats, true)
+  if not site then return false end
+  S.team:say(string.format('%s close the road %.0f m ahead, behind the junction', table.concat(names, ', ', 1, #names - 1) .. (names[2] and ' and ' or '') .. names[#names], spot.d), 'roadblock_set', site.cars[1])
+  self.shut = (self.shut or 0) + 1
+  return true
+end
+
 function Dispatch:roadblock()
   local S, G = self.S, self.G
   local sus, team = S.suspect, S.team
+  if S.heat.level >= SHUT_FROM and self.random() < SHUT and self:closedRoad() then return true end
   local room = self:room()
   if room < 1 and self:spare() then room = 1 end
   if room < 1 or not self:choose('block') and not (self:spare() and self:choose('block')) then return false end
@@ -1034,7 +1088,7 @@ function Dispatch:hazards()
     local h = pool[n] or {}
     pool[n], list[n] = h, h
     h.kind, h.x, h.y, h.z, h.dx, h.dy, h.half, h.seat, h.gap, h.width = kind, x, y, z, site.dx, site.dy, half, seat, nil, nil
-    h.lane, h.laneWidth, h.opens = nil, nil, nil
+    h.lane, h.laneWidth, h.opens, h.shut = nil, nil, nil, site.shut
     if site.gate then h.dx, h.dy = -site.dx, -site.dy end -- the suspect would come from the junction
     return h
   end
@@ -1075,6 +1129,7 @@ function Dispatch:review(want, on)
   local S, G = self.S, self.G
   local sus = S.suspect
   local stock
+  local quick = self:rushed()
   local hot = S.heat and S.heat.level >= 7 -- they change over quickly then: only who is near is any use
   local hopeless = hot and min(HOPELESS, 210) or HOPELESS
   self.swapIn = self.swapIn - 1
@@ -1091,7 +1146,7 @@ function Dispatch:review(want, on)
       u.behindFor = behind and (u.behindFor or 0) + 1 or 0
       if self.swapIn <= 0 and not waiting and away > (S.heat and fleet.weak(u.car, S.heat.level) and 90 or 130) and away > worstAway and not G.seen(u.x, u.y, u.z) then
         local reason
-        if u.behindFor > (hot and 5 or HOPELESS_TIME) then reason = 'far'
+        if u.behindFor > (hot and (quick and 5 or 8) or HOPELESS_TIME) then reason = 'far'
         elseif self.crowded > 15 and away > 200 and not closing then reason = 'spare'
         elseif S.heat and (fleet.weak(u.car, S.heat.level) or fleet.outdated(u.car, S.heat.tier)) then
           stock = stock or self:available()
@@ -1104,7 +1159,7 @@ function Dispatch:review(want, on)
     end
   end
   if not worst then return end
-  self.swapIn = why == 'old' and (S.heat.level > fleet.WEAK_UNTIL and 6 or 20) or hot and 3 or 8
+  self.swapIn = why == 'old' and (S.heat.level > fleet.WEAK_UNTIL and 6 or 20) or hot and quick and 3 or 8
   self:leave(worst)
   if why == 'spare' then self.crowded = 0 return end
   S.replacements[#S.replacements + 1] = {wait = 0.5, ahead = why == 'far'}
@@ -1214,9 +1269,12 @@ function Dispatch:update(dt)
     local r = S.replacements[i]
     r.wait = r.wait - dt
     if r.wait <= 0 then
+      local chasing = self:counts() - (S.heat and self:special() or 0)
+      if S.heat and not r.box and not r.ahead and chasing >= self:floor() and (self.joinIn or 0) > 0 then r.wait = 0.5 break end -- not all at once
+      if S.heat and not r.box and chasing >= self:floor() and self:awake() >= self:most() then table.remove(S.replacements, i) break end -- the next one comes when there is room
       local special = not r.box and not r.ahead and S.heat and not S.lost and self:special()
       if special and self:keepsBack(self:counts() - special) then table.remove(S.replacements, i) -- he goes on with those that are there
-      elseif self:fresh(r) then table.remove(S.replacements, i) else r.wait = 1 end
+      elseif self:fresh(r) then table.remove(S.replacements, i) self.joinIn = S.fewer and PAUSE_SLOW or self:rushed() and 0 or PAUSE else r.wait = 1 end
       break
     end
   end
@@ -1224,16 +1282,18 @@ function Dispatch:update(dt)
   if self.timer > 0 then return end
   self.timer = 1
   self.spikesIn = max(0, (self.spikesIn or 0) - 1)
+  self.joinIn = max(0, (self.joinIn or 0) - 1)
   self:leaders()
   for _, u in ipairs(S.units) do -- the one that came head-on is gone as soon as nobody sees it
     if not u.out and not u.joining and u.solo and u.solo.job == 'ram' and u.solo.leave and gap(u, S.suspect) > 70 and not self.G.seen(u.x, u.y, u.z, IN_VIEW) then self:leave(u) end
   end
   -- a wreck out of range only costs computing time: repaired, it is a car in hand. Also the ones nobody has replaced yet
   local cleared
+  local far = S.heat and self:awake() >= self:most() and 80 or 170 -- they take up room that others need
   for _, list in ipairs({S.wrecks, S.units}) do
     for i = #list, 1, -1 do
       local w = list[i]
-      if not cleared and self:canRecall(w, 170) then
+      if not cleared and self:canRecall(w, far) then
         cleared = true
         self:dropWreck(w)
         self:stock(w.id, w.car, w.length, w.width)
@@ -1253,7 +1313,7 @@ function Dispatch:update(dt)
   self:recall(S.heat.level, plan)
   if (S.fewer or S.decoy) and on > self:most() then self:spare() end
   -- a wreck that is being replaced keeps its place, so only count what is really missing
-  if S.replace and pack + #S.replacements < want and (on + #S.replacements < self:most() or pack < (plan.least or 0)) and not S.lost and S.team.fled and not self:keepsBack(pack + #S.replacements) then
+  if S.replace and pack + #S.replacements < want and (self:awake() + #S.replacements < self:most() and (self.joinIn or 0) <= 0 or pack + #S.replacements < self:floor()) and not S.lost and S.team.fled and not self:keepsBack(pack + #S.replacements) then
     S.replacements[#S.replacements + 1] = {wait = S.team.wantAhead and 1 or 3}
   end
   self:review(want, on)

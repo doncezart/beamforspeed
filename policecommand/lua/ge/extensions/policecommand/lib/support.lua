@@ -211,6 +211,148 @@ function M.lunge(car, radius, lane, left, right)
   return best
 end
 
+-- A road that is closed from edge to edge: cars next to each other, all at the same angle, so close that nobody fits between them.
+-- cars: {length, width} each. Returns places as for layout, or nil when they are too few for this road
+local GAP = 1            -- m between two of them: too little for a car
+local LEAST = math.rad(75) -- the furthest they are turned
+function M.across(cars, radius, left, right)
+  if not cars[2] then return end
+  local lo, hi = -radius - (left == false and 1 or 0.1), radius + (right == false and 1 or 0.1)
+  local steps, first, last, total = {}, 0, 0, 0
+  for degrees = 0, math.deg(LEAST), 5 do
+    local angle = math.rad(degrees)
+    total = 0
+    for i, c in ipairs(cars) do
+      local wide = M.extent(c[1], c[2], angle)
+      if i == 1 then first, total = wide * 0.5, wide * 0.5
+      else
+        local p = cars[i - 1]
+        local step = min((M.extent(p[1], p[2], angle) + wide) * 0.5 + 0.3, ((p[2] + c[2]) * 0.5 + GAP) / max(0.01, math.cos(angle)))
+        steps[i], total = step, total + step
+      end
+      last = wide * 0.5
+    end
+    total = total + last
+    if total >= hi - lo - 1 then
+      local places, at = {}, (lo + hi - total) * 0.5 + first
+      for i, c in ipairs(cars) do
+        if i > 1 then at = at + steps[i] end
+        local wide, long = M.extent(c[1], c[2], angle)
+        places[i] = {aside = at, along = 0, angle = angle, half = wide * 0.5, long = long, nose = 1, side = at < 0 and -1 or 1}
+      end
+      return places
+    end
+  end
+end
+
+-- how many cars that takes
+function M.cars(radius) return clamp(math.ceil((2 * radius - 0.8) / 4), 2, 4) end
+
+-- Where such a road can be: right behind a junction, across the road that goes straight on, with another road to take there.
+-- road: {nodes, points, radius}. o: free, seen, radius, edges, clear as for M.block; ring(a, b): is that a roundabout
+-- returns a place as M.block does, with junction = metres to the junction, exits = how many other roads there are
+local MOUTH, INSIDE = 7, 26 -- m behind the middle of the junction
+local ROUND, CLEAR = 70, 3  -- m round the junction whose roads have to stay free, and m from the edge of such a road
+
+-- all the roads near a junction but the one it drives on: {ax, ay, ex, ey, length, radius}
+local function others(graph, positions, from, nodes, i, width)
+  local own, list, open, seen, at = {}, {}, {{from, 0}}, {[from] = true}, 1
+  for k = max(1, i - 6), min(#nodes, i + 12) do own[nodes[k]] = k end
+  while open[at] and #list < 60 do
+    local n, far = open[at][1], open[at][2]
+    at = at + 1
+    local a = positions[n]
+    for other, edge in pairs(graph[n] or {}) do
+      local b = positions[other]
+      if b and (edge.drivability or 1) >= 0.25 then
+        local ex, ey = b.x - a.x, b.y - a.y
+        local len = sqrt(ex * ex + ey * ey)
+        local mine = own[n] and own[other] and abs(own[n] - own[other]) == 1
+        if not mine and len > 0.5 then
+          list[#list + 1] = {a.x, a.y, ex / len, ey / len, len, width(a.x + ex * 0.5, a.y + ey * 0.5, a.z) or 3}
+        end
+        if not seen[other] then
+          seen[other] = true
+          if far + len < ROUND then open[#open + 1] = {other, far + len} end
+        end
+      end
+    end
+  end
+  return list
+end
+function M.shut(graph, positions, road, x, y, speed, o)
+  local points, nodes = road.points, road.nodes
+  if not graph or not nodes then return end
+  local start, total = roadline.progress(points, x, y)
+  local width = o.radius or function() return road.radius or 4 end
+  local d = 0
+  for i = 2, #nodes - 1 do
+    d = d + sqrt((points[i][1] - points[i - 1][1]) ^ 2 + (points[i][2] - points[i - 1][2]) ^ 2)
+    local ahead = d - start
+    if ahead > max(620, speed * 13) then return end
+    local n, before, after = nodes[i], nodes[i - 1], nodes[i + 1]
+    local here = positions[n]
+    if ahead >= max(150, speed * 6) and here and graph[n] and not (o.ring and o.ring(n, after)) then
+      local _, ix, iy = roadline.at(points, max(0, d - 12))
+      local exits = {}
+      for other, edge in pairs(graph[n]) do
+        local p = positions[other]
+        if other ~= before and other ~= after and p and (edge.drivability or 1) >= 0.25 then
+          local ex, ey = p.x - here.x, p.y - here.y
+          local len = sqrt(ex * ex + ey * ey)
+          if len > 0.5 then
+            ex, ey = ex / len, ey / len
+            -- does it lead anywhere? Follow it while there is one way on
+            local a, b, run = n, other, len
+            for _ = 1, 12 do
+              local on, ways = nil, 0
+              for next in pairs(graph[b] or {}) do if next ~= a and positions[next] then on, ways = next, ways + 1 end end
+              if run >= 150 or ways > 1 then run = 150 break end
+              if ways == 0 then break end
+              run = run + sqrt((positions[on].x - positions[b].x) ^ 2 + (positions[on].y - positions[b].y) ^ 2)
+              a, b = b, on
+            end
+            exits[#exits + 1] = {good = run >= 150 and ex * ix + ey * iy > -0.6 and not (edge.oneWay and edge.inNode ~= n)}
+          end
+        end
+      end
+      local ways = 0
+      for _, e in ipairs(exits) do if e.good then ways = ways + 1 end end
+      if ways > 0 then
+        -- time to see it, brake and turn
+        local arrives = bendSpeed(points, d, 120, max(speed, 14))
+        local least = clamp((arrives * arrives - 196) / 14 + arrives * 0.7, 25, 110)
+        local roads = others(graph, positions, n, nodes, i, width)
+        for back = MOUTH, INSIDE, 1.5 do
+          local at = d + back
+          if at > total - 25 then break end
+          local p, dx, dy = roadline.at(points, at)
+          local radius = width(p.x, p.y, p.z) or road.radius or 4
+          local open = radius >= 2.2 and dx * ix + dy * iy > 0.75 and straight(points, at, 1, 20, total) >= 10
+          if open then
+            for _, e in ipairs(roads) do -- nothing of it stands in one of the others
+              for side = -1, 1, 0.5 do
+                local qx, qy = p.x + dy * side * (radius + 0.5) - e[1], p.y - dx * side * (radius + 0.5) - e[2]
+                local along = clamp(qx * e[3] + qy * e[4], 0, e[5])
+                if (qx - e[3] * along) ^ 2 + (qy - e[4] * along) ^ 2 < (e[6] + CLEAR) ^ 2 then open = false break end
+              end
+              if not open then break end
+            end
+          end
+          if open then
+            if o.free(p.x, p.y, p.z) and not o.seen(p.x, p.y, p.z) and sight(points, at, 210, o.clear) >= least then
+              local left, right
+              if o.edges then left, right = o.edges(p.x, p.y, p.z, dx, dy, radius) end
+              return {x = p.x, y = p.y, z = p.z, dx = dx, dy = dy, d = at - start, radius = radius, left = left, right = right, junction = ahead, exits = ways}
+            end
+            break
+          end
+        end
+      end
+    end
+  end
+end
+
 -- The third kind: a fast car at an angle across one lane, nose the way the chase goes, and the rest of the road open. It is off after
 -- the suspect as soon as that is close. Returns one place as for layout, or nil when the road is too narrow even for that.
 M.CHASER_OPEN = 2.5 -- m of road that stay open next to it, at least

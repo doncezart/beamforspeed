@@ -68,7 +68,8 @@ function M.watch(site, suspect, onRoute, dt)
   local further = away - site.nearest
   site.stillFor = suspect.speed < 2 and away < 150 and (site.stillFor or 0) + dt or 0
   if site.passed or site.turned then return end
-  if site.ahead and along - half > 0.4 and away < 70 then site.passed = true
+  if site.shut and site.ahead and along - half > 0.4 and abs(lat) > site.radius + 9 then site.turned = true -- it took another road
+  elseif site.ahead and along - half > 0.4 and away < 70 then site.passed = true
   elseif (site.off or 0) > 1.5 and further > 15 or further > 70 then site.turned = true end
   site.stopped = site.stillFor > (away < 60 and 3 or 8)
 end

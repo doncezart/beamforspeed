@@ -30,7 +30,7 @@
 --   idle      true outside a chase (Beam for Speed): only the car, its damage and the clocks count, everything else is left out
 --   warnings  lib/warnings.lua: list of {kind, level 0..1, eta, x, y, id}. They go out as warn = {k, l, a, d, eta, id}: a = where it comes
 --             from, radians clockwise from the nose of the car, d = m. A roadblock or an attack that is missing in the list is added here.
---             Whatever the list calls it: a warning of a unit of kind 'ram' goes out as 'rammer', and one that comes closer from ahead is added
+--             The heavy unit that comes head-on is left out: it has its words at the top and no sign on the circle
 --   alert     {n = running number, text, sub, tone = 'danger'|'bad'|'good'|'info'}, the words at the top; the page shows each n once
 --   route     {{x, y}, ...} the road ahead        radio   the newest entry of team.events {time, text, event, seat, team}, with who
 --
@@ -46,7 +46,6 @@ local atan2 = math.atan2
 
 M.WARN = {eta = 7, near = 200, far = 450} -- a roadblock is announced this many s, or m, before it. Never further away than far: no spoilers
 M.RADAR = 45                              -- m, how far the radar behind the car looks
-M.RAMMER = {eta = 8, far = 450}            -- s, m: from here on the heavy one from ahead is announced, should the list not have it
 M.WRECK = 45000                           -- damage number of a car that hardly holds together
 M.WARNINGS = 8                            -- never more of them at once
 M.REACH, M.MOVE, M.AGAIN = 700, 180, 6    -- m of streets that are sent, m until they are sent again, s until they are sent again anyway
@@ -178,7 +177,7 @@ end
 ---------------------------------------------------------------------------------------------------
 
 local ATTACK = {ram = 'ram', pit = 'ram', swipe = 'ram', head = 'ram', fast = 'ram', emp = 'emp', grappler = 'grapple', hooked = 'grapple'}
-local SAME = {chaser = 'ram', cutoff = 'ram', side = 'ram', rammer = 'ram'} -- the same car, said more exactly
+local SAME = {chaser = 'ram', cutoff = 'ram', side = 'ram'} -- the same car, said more exactly
 
 -- radians clockwise from the nose (0 = ahead, pi / 2 = right), and m
 function M.angle(s, x, y)
@@ -198,7 +197,7 @@ local function warn(self, n, s, kind, level, eta, x, y, id) -- gives back how ma
 end
 
 local NONE = {}
-local function isRam(u) return u.ram == true or u.kind == 'ram' end
+local function isRam(u) return u.kind == 'ram' or u.solo ~= nil and u.solo.job == 'ram' end -- only while it comes: afterwards it is a car like the others
 local function ramOf(units, id) -- the heavy one with this number, if it is one
   if id == nil then return end
   for _, u in ipairs(units) do if u.id == id then return isRam(u) and u or nil end end
@@ -206,22 +205,12 @@ end
 local function warnings(self, i, s, danger, ahead, aheadX, aheadY)
   local out, units, n = self.out.warn, i.units or NONE, 0
   for _, w in ipairs(type(i.warnings) == 'table' and i.warnings or NONE) do
-    if type(w) == 'table' then n = warn(self, n, s, ramOf(units, w.id) and 'rammer' or w.kind, w.level, w.eta, w.x, w.y, w.id) end
-  end
-  for _, u in ipairs(units) do
-    if isRam(u) and u.x and u.dx and not u.out and not u.gone and not u.joining then
-      local there = false
-      for k = 1, n do there = there or out[k].id == u.id end
-      local gap, _, closing, along = seenFrom(s, u)
-      if not there and along > 0 and closing > 3 and gap < M.RAMMER.far and gap / closing < M.RAMMER.eta then
-        n = warn(self, n, s, 'rammer', 1 - gap / closing / M.RAMMER.eta, gap / closing, u.x, u.y, u.id)
-      end
-    end
+    if type(w) == 'table' and not ramOf(units, w.id) then n = warn(self, n, s, w.kind, w.level, w.eta, w.x, w.y, w.id) end
   end
   local told = n
   -- what the list does not say, so that nothing is lost when it is not there
   local u = danger and self.threatUnit
-  if u and u.x then
+  if u and u.x and not isRam(u) then
     local kind, there = ATTACK[danger.k] or 'ram', false
     for k = 1, told do there = there or out[k].k == kind and (out[k].id == nil or out[k].id == u.id) or out[k].id == u.id and SAME[out[k].k] == kind end
     if not there then n = warn(self, n, s, kind, danger.ph == 'now' and max(danger.lv, 0.85) or danger.lv * 0.8, nil, u.x, u.y, u.id) end

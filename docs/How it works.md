@@ -408,14 +408,15 @@ Code: `ge/extensions/policecommand/lib/pullover.lua` (M.LEVEL, M.IGNORED, M.LEFT
 | 2 | Fleeing suspect | 10 | 2 | 2 | Same as heat 1 | People phone in where you are | Calm, no contact | 11 s | None |
 | 3 | Reckless driver | 20 | 3 | 5 | Interceptors, unmarked interceptors, patrol SUVs, extended cab pickups, some patrol cars. Tuning and boost begin | Contact, ramming and pushing from the side, boxing in, rolling roadblock, roadblocks, cars that wait ahead, cars from side roads | Firm | 9 s | 65 s |
 | 4 | Dangerous driver | 31 | 4 | 6 | Same as heat 3 | Sometimes two waiting interceptors (35 %) | Firm | 8 s | 48 s |
-| 5 | Full pursuit | 42 | 5 | 7 | Pursuit cars (highway, muscle, sports, fast), heavy SUVs, vans, crew cab pickups. Ordinary patrol cars are replaced | PIT, spike strips, grappler | Aggressive | 7 s | 34 s |
+| 5 | Full pursuit | 42 | 5 | 7 | Pursuit cars (highway, muscle, sports, fast), heavy SUVs, vans, crew cab pickups. Ordinary patrol cars are replaced | PIT, spike strips, grappler, closed roads | Aggressive | 7 s | 34 s |
 | 6 | Major pursuit | 54 | 5 | 8 | Same as heat 5 | Helicopter, roadblocks with two cars | Aggressive | 6 s | 30 s |
 | 7 | Public danger | 66 | 6 | 10 | Supercar, custom and widebody interceptors, armoured 4x4 | EMP, funnel roadblocks, far cars are swapped for cars ahead sooner | Very aggressive | 5 s | 26 s |
 | 8 | All units | 77 | 7 | 11 | Same as heat 7 | Side road cars hit harder | Very aggressive | 4 s | 23 s |
 | 9 | Top priority | 88 | 7 | 12 | Same as heat 7 | Bridges and very narrow roads are blocked too | Hardest | 3 s | 20 s |
 | 10 | Everything we have | 96 | 8 | 14 | Same as heat 7, plus the heavy ram unit | Head-on ram unit | Hardest | 2 s | 17 s |
 
-- There is also a setting "Police cars at once", fixed at 10. It allows up to 4 more in total, so the table is reached. Only the debug window changes it.
+- There is also a setting "Police cars at once", fixed at 10. Only the debug window changes it.
+- Never more than 10 police cars are awake at the same time, wrecks and all, also where the table says more. More than that costs too many frames.
 - The setting for how hard they try is fixed at "hard". Only the debug window changes it.
 - A slow computer lowers the total. See "Performance limits".
 
@@ -460,6 +461,7 @@ Code: `ge/extensions/policecommand/lib/heat.lua` (M.PLAN), `ge/extensions/police
 | Helicopter | 6 | It leaves when the heat is back at 3 |
 | Roadblock with two cars | 6 | |
 | EMP | 7 | |
+| Closed road | 5 | 45 % of the tries for a roadblock, when there is a fitting junction ahead. Never in a race |
 | Funnel roadblock | 7 | 35 %, needs two free places |
 | Blocked bridges and narrow roads | 9 | |
 | Head-on ram unit | 10 | First after 20 s, then every 45 to 72 s. 35 % come as a pair |
@@ -669,7 +671,7 @@ There are 14 places at most, in teams of up to four: Alpha, Bravo, Charlie, Delt
 |---|---|
 | On its roof or side | 3 s |
 | Knocked out by a hit | 9 g if you touched it in the last second, 16 g otherwise |
-| No progress | 25 s. 6 s with a lost wheel or a dead engine. 1.7 times quicker when it does not move at all |
+| No progress | 34 s. 6 s with a lost wheel or a dead engine. 1.7 times quicker when it does not move at all |
 | Lame: does not get faster on a free road | 8 s |
 | Too far behind | More than 350 m (210 m from heat 7), slower than you, unseen, for 12 s (5 s from heat 7). One comes from ahead instead. Then a break of 8 s (3 s) |
 | Too many cars around you | More than 15 s and more than 200 m away |
@@ -728,7 +730,7 @@ Code: `ge/extensions/policecommand/lib/dispatch.lua` (whole file), `ge/extension
 | Armoured 4x4 | `starlander` | 7 to 10 | 292 | 3,525 | Slow. Only roadblocks and side roads |
 | Armoured truck | `md_series` | 9 to 10 | 356 | 8,106 | Slow. Roadblocks |
 | Ram truck | `md_series` | 9 to 10 | 565 | 10,131 | Slow, plough. Side roads only |
-| Heavy ram unit | `starlander` | 9 to 10 | 186 | 3,095 | Only comes head-on, at heat 10 |
+| Heavy ram unit | `starlander` | 9 to 10 | 340 | 3,980 | Only comes head-on, at heat 10 |
 
 - The armoured truck, the ram truck and the off-road 4x4 are not in the lists the city garage picks from. They are in the code but do not appear in Beam for Speed.
 - If your car has more than 250 hp per tonne, the fastest cars (fast interceptor, supercar, custom, widebody) come one tier earlier and twice as often.
@@ -761,7 +763,8 @@ Code: `ge/extensions/policecommand/lib/fleet.lua` (M.KINDS, M.PATROL, CREWS, POO
 
 When the frame rate drops, the mod removes police cars and traffic in steps. See [Performance steps](#performance-steps).
 
-- The police are only cut when more than 8 cars are allowed, and never below 8.
+- A chase then has at most 8, 6 or 5 police cars awake, wrecks and all, and one or two of those places stay free for roadblocks, strips and the rammer.
+- Another window in front, or a frame limit you set yourself, does not count as a slow computer.
 - No car vanishes in view.
 
 | Memory | Rule |
@@ -1110,27 +1113,27 @@ Code: `ge/extensions/policecommand/lib/dispatch.lua` (Dispatch:sideRoad, SIDE), 
 
 ### Rammer
 
-A heavy unit that drives straight at you. Heat 10 only.
+A heavy armoured unit that comes head-on and aims for you all the way. Heat 10 only.
 
 | Item | Value |
 |---|---|
 | First one | 20 s after heat 10 starts |
 | Next ones | Every 45 to 72 s |
 | Appears | 350 to 600 m ahead, out of sight |
-| Speed | Starts at 101 km/h, up to 252 km/h |
+| Speed | Starts at 130 km/h, up to 252 km/h |
 | Two side by side | 35% of the time, on roads at least 9.2 m wide. They leave a gap of 3.7 m |
-| Lane changes of a single one | None 15%, one about 51%, two about 34% |
-| Reaction to you | 0.3 to 0.8 s, sideways at 3.4 m/s |
-| Last moment | No lane change in the last 1.35 s |
+| Aim | It follows you across the road and aims for where you will be up to 0.8 s later. Of a pair only the one on your side does |
+| Reaction to you | 0.12 to 0.28 s, sideways at up to 5.5 m/s |
+| Last moment | It goes straight in the last 0.5 s |
 | After you | Brakes 26 m behind you, then turns up as a normal pursuer or leaves unseen |
 
-- The vehicle is the heavy ram unit (3,095 kg). If there is none: off-road SUV, crew cab pickup, heavy SUV, extended cab pickup, ranger pickup, patrol SUV, armoured 4x4 or van, in that order.
+- The vehicle is the heavy ram unit: bull bar, armoured doors and glass, guards underneath and at the back, about 3,950 kg. If there is none: off-road SUV, crew cab pickup, heavy SUV, extended cab pickup, ranger pickup, patrol SUV, armoured 4x4 or van, in that order.
 - Its crew survives the first hit up to 26 g.
 - It does not come while a strip, a roadblock or a side road car is out.
 
-Warning: "RAMMER AHEAD" with "Left side", "Right side", "Middle of the road" or "Two of them, stay in the middle", and the distance. The mark shows 8 s before. It has no sound.
+Warning: "RAMMER AHEAD" with "It aims for you, swerve late" or "Two of them, go between", and the distance, 8 s before. It has no mark on the circle and no sound.
 
-How to avoid it: change lane in the last second. With two, drive through the middle.
+How to avoid it: swerve hard about a second before it hits you. Earlier it follows you. With two, drive through between them.
 
 Code: `ge/extensions/policecommand/lib/rammer.lua` (M.plan, M.job, M.holds, WORDS), `ge/extensions/policecommand/lib/dispatch.lua` (Dispatch:rammer), `ge/extensions/policecommand/lib/fleet.lua` (HEADON)
 
@@ -1142,6 +1145,7 @@ Code: `ge/extensions/policecommand/lib/rammer.lua` (M.plan, M.job, M.holds, WORD
 |---|---|---|
 | Static | One or more cars stand across part of the road | Backs up out of the way |
 | Anticipating | A car waits at the side with its nose to the road. It drives forward and closes the gap about 0.8 s before you arrive. It aims for where you are heading and for the side you usually take | Drives on forward, off the road |
+| Closed road | Two to four cars stand side by side across the whole road, right behind a junction. Nobody fits between them. See below | Packs up when you take another road |
 | Interceptor | A fast car stands at 30 to 45 degrees in one lane. The other lane stays open. It starts 0.9 to 4.5 s before you pass and comes after you | Chases you |
 
 - An anticipating car only moves when you head for the gap in front of its nose.
@@ -1173,6 +1177,14 @@ Code: `ge/extensions/policecommand/lib/rammer.lua` (M.plan, M.job, M.holds, WORD
 - The police cars behind you need 2.9 to 4.2 m to get through.
 - You must be on the road, fleeing, in sight and faster than 32 km/h.
 
+#### Closed road
+
+- From heat 5, 45% of the tries for a roadblock. Never in a race.
+- Across the road straight on, 7 to 26 m behind a junction that has at least one other road that leads somewhere.
+- The other roads of the junction stay free. It is never at a roundabout.
+- At least 150 m or 6 s ahead, out of sight when it is placed, and visible early enough to brake and turn.
+- Two to four cars, by the width of the road. It is not built when there are fewer than two free places or the cars do not reach across.
+
 #### When they leave
 
 - You passed, or turned off.
@@ -1183,15 +1195,16 @@ Code: `ge/extensions/policecommand/lib/rammer.lua` (M.plan, M.job, M.holds, WORD
 
 Engines rev 7 s before you arrive. Getting through adds 2 heat points.
 
-Warning: "ROADBLOCK AHEAD" or "INTERCEPTOR AHEAD, it waits for you", from 220 m or 7 s (interceptor 6 s). No sound. The display never tells you if a roadblock is static or anticipating, and never shows the gap.
+Warning: "ROADBLOCK AHEAD", "ROAD CLOSED AHEAD, take another road" or "INTERCEPTOR AHEAD, it waits for you", from 220 m or 7 s (interceptor 6 s). No sound. The display never tells you if a roadblock is static or anticipating, and never shows the gap.
 
 How to avoid it:
 
 - Static: take the open side.
 - Anticipating: brake late and go behind it.
 - Interceptor: take the open lane fast.
+- Closed road: take another road at the junction.
 
-Code: `ge/extensions/policecommand/lib/roadblock.lua` (M.post, lunge, waitToIntercept, EARLY, LONGEST), `ge/extensions/policecommand/lib/support.lua` (M.block, M.pick, M.chaser), `ge/extensions/policecommand/lib/dispatch.lua` (Dispatch:chaser)
+Code: `ge/extensions/policecommand/lib/roadblock.lua` (M.post, lunge, waitToIntercept, EARLY, LONGEST), `ge/extensions/policecommand/lib/support.lua` (M.block, M.pick, M.chaser, M.shut, M.across), `ge/extensions/policecommand/lib/dispatch.lua` (Dispatch:chaser, Dispatch:closedRoad)
 
 ### Funnel
 
@@ -1477,9 +1490,10 @@ Marks stand on the circle of the display. Big words appear at the top, once for 
 
 | Danger | Mark shows | Big words | Sound |
 |---|---|---|---|
-| Rammer | 8 s before | RAMMER AHEAD, lane and distance | None |
+| Rammer | No mark | RAMMER AHEAD, what to do and distance, 8 s before | None |
 | Spike strip | 8 s before | SPIKES AHEAD, side and distance, from 700 m | `spikes` |
 | Roadblock | 7 s before | ROADBLOCK AHEAD, distance | None |
+| Closed road | 7 s before | ROAD CLOSED AHEAD, take another road, distance | None |
 | Interceptor | 6 s before | INTERCEPTOR AHEAD, distance, it waits for you | None |
 | Side road car | 4 s before | FROM THE LEFT or FROM THE RIGHT | `side`, before it moves |
 | Block across the road | 6 s before | None | None |
@@ -1490,7 +1504,7 @@ Marks stand on the circle of the display. Big words appear at the top, once for 
 | They found you | | THEY SEE YOU | None |
 
 - A car hidden in a side road gives no warning until it is about to move.
-- When several dangers come at once, the most urgent is shown first: EMP, rammer, grappler, side road, ram, spikes, block, roadblock, interceptor.
+- When several dangers come at once, the most urgent is shown first: EMP, grappler, side road, ram, spikes, block, roadblock, interceptor.
 - The sound files are in `art/sound/policecommand_fx`. A missing file is silent.
 - `block.ogg` is in the folder but not used.
 
@@ -1574,7 +1588,7 @@ A car is stuck when it wants to drive and stands for 1.6 s, or creeps within 3 m
 | Bad progress | Result |
 |---|---|
 | 8 s | The team stops counting on it |
-| 25 s | It is out |
+| 34 s | It is out |
 | 6 s with a wheel off or a dead engine | It is out |
 | 3 s much too slow with a free road | Others pass it |
 | 8 s much too slow with a free road | It is out |
@@ -1782,6 +1796,7 @@ Code: `vehicle/extensions/policecommand/fugitive.lua`, `vehicle/extensions/polic
 | Cutoff | 3 | One car, two with six chasers | Radio, mark when it blocks | Gets ahead of you | Turn off |
 | Static roadblock | 3 | One car, two from heat 6 | ROADBLOCK AHEAD | Closes part of the road | Open side |
 | Anticipating roadblock | 3 | One car, two from heat 6 | ROADBLOCK AHEAD | Closes the gap 0.8 s before you | Brake late, go behind it |
+| Closed road | 5 | Two to four cars side by side | ROAD CLOSED AHEAD | Closes the road straight on behind a junction | Take another road |
 | Interceptor | 3 | One fast car, sometimes two from heat 4 | INTERCEPTOR AHEAD | Joins the chase at speed | Open lane, fast |
 | Side road attack | 3 | One heavy vehicle | Horn, FROM THE LEFT or RIGHT | Hits your side or blocks your lane | Brake before the junction |
 | PIT | 5 | Contact cars. All others too, once aggression is above 0.7 | Mark within 9 m | Spins your car | Brake, or steer into it |
@@ -1790,7 +1805,7 @@ Code: `vehicle/extensions/policecommand/fugitive.lua`, `vehicle/extensions/polic
 | Helicopter | 6 | Air 1 | You hear and see it | Everybody knows where you are | Tunnel, bridge, forest |
 | EMP | 7 | A car within 10 m behind you | Rising sound, sparks, EMP RIGHT BEHIND YOU | No engine and lights for 2 s | Do not get bumped |
 | Funnel | 7 | Up to two extra cars | Radio | Closes side roads before a roadblock | Leave the road, turn back |
-| Rammer | 10 | One or two heavy units | RAMMER AHEAD | Head-on hit | Dodge late |
+| Rammer | 10 | One or two heavy units | RAMMER AHEAD | Aims for you, head-on hit | Swerve about a second before |
 | Callers | 2 | People on the street | State "spotted" | The search moves to you | Drive below 54 km/h |
 | Search cars | all | 3 to 7 cars | Circle on the map | Look for you | Stand still, off the road, under trees |
 
@@ -1942,6 +1957,7 @@ Code: `ge/extensions/core/input/actions/policecommand.json`, `settings/inputmaps
 - Kinds the map does not have are left out. Only pumps that fit the car count.
 - The picker shows the target now, its distance, and what the next tap brings. It stays 4 s after the last tap.
 - The line on the road appears 0.25 s after the last tap. It uses the game's own route markers.
+- The way is drawn on the small map too, as an orange line from your car on. That works on the game's own map and on the one of Velocity UI.
 - Directions end within 12 m of the target.
 - A running job owns the directions. A race or event does not take them from a job.
 
@@ -2487,7 +2503,6 @@ At most 8 places are sent, the nearest within 1,500 m. Targets always stay in.
 | Spike strip | Spikes | 8 s before |
 | Roadblock | Roadblock | 7 s before |
 | Interceptor | Interceptor | 6 s before |
-| Rammer | Rammer | 8 s before |
 | Car from a side road | Side road | 4 s before, once it moves |
 | Car that wants to push | Ram | 9 m |
 | Car that cuts in | Cut off | It moves in front of you |
@@ -2543,7 +2558,7 @@ One line at a time at the top, for 2 to 5.2 s. At most three wait. Dangers go fi
 
 | Alert | Colour |
 |---|---|
-| RAMMER AHEAD, SPIKES AHEAD, ROADBLOCK AHEAD, INTERCEPTOR AHEAD, FROM THE LEFT, FROM THE RIGHT | Red |
+| RAMMER AHEAD, SPIKES AHEAD, ROADBLOCK AHEAD, ROAD CLOSED AHEAD, INTERCEPTOR AHEAD, FROM THE LEFT, FROM THE RIGHT | Red |
 | THEY LOST YOU | Green |
 | THEY SEE YOU | Red |
 | Offence with "Police saw it" | Red |
@@ -2970,7 +2985,7 @@ In TOP SPEED the line stands before the end of the straight, with 320 to 560 m l
 
 - Arrows on the road lead along his route, 150 m ahead and on past the next checkpoint, up to the finish. You may take another road.
 - They lie on the smooth line of the race on the right side of the road, also round junctions. Off his route the arrows of the game lead you back.
-- The line on the small map goes on to the finish as well.
+- The orange line on the small map goes on to the finish as well.
 - A white column of light, 1000 m high, stands over the next checkpoint or the finish. It fades when you are near.
 - The finish has a black and white checkered band across the road, 5 m deep, laid when you are within 350 m.
 - Over it stands a gate: two posts beside the road, a checkered beam 5.4 m above it and a sign. The gate has no collision.
@@ -3341,14 +3356,15 @@ The mod measures the frame rate over windows of 2 s and removes cars when it is 
 | Below 31 fps, two windows in a row | Two steps down |
 | Above 48 fps for 9 s | One step back up. The wait doubles, up to 120 s, when going up was too much |
 | Pause between two steps | 6 s |
-| Not measured | The first 15 s after loading |
+| Not measured | The first 15 s after loading, and while another window is in front |
+| Frame limit set by you | Slow means below 85 % of it |
 
-| Step | Traffic density | Fewer police cars in a chase |
+| Step | Traffic density | Police cars awake in a chase at most |
 |---|---|---|
-| 0 | 100 % | 0 |
-| 1 | 90 % | 2 |
-| 2 | 80 % | 3 |
-| 3 | 68 % | 4 |
+| 0 | 100 % | As planned |
+| 1 | 90 % | 8 |
+| 2 | 80 % | 6 |
+| 3 | 68 % | 5 |
 
 Traffic and police cars are also made lighter when they load. Weight, strength and engine stay the same:
 
@@ -4885,6 +4901,7 @@ Folder `policecommand/lua/ge/extensions/beamforspeed`.
 | `world.lua`, `lib/places.lua` | Pumps, garages, their markers, which car can be taken |
 | `lib/wallet.lua` | Money, points, statistics |
 | `lib/fuel.lua`, `lib/garage.lua` | Prices of fuel, repair and respray |
+| `lib/smallmap.lua` | The way on the small map |
 | `lib/nitrous.lua`, `glow.lua` | The nitrous bar, its flames |
 | `powers.lua`, `lib/powers.lua` | The four powers |
 | `phone.lua`, `cockpit.lua`, `carcard.lua`, `cashview.lua`, `finishline.lua` | Phone, switches, panel at a racer, robbery view, finish gate |

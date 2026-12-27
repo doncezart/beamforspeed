@@ -18,11 +18,11 @@ local function drive(seconds, speed, radius)
   return r
 end
 local r = drive(60, function() return 0 end)
-check(string.format('standing still: stuck after %.0f s, given up on after %.0f s', r.stuck or 99, r.done or 99), r.stuck and r.stuck < 20 and r.done and r.done > 20 and r.done < 31)
+check(string.format('standing still: stuck after %.0f s, given up on after %.0f s', r.stuck or 99, r.done or 99), r.stuck and r.stuck < 20 and r.done and r.done > 26 and r.done < 36)
 r = drive(60, function(t) return t < 18 and 0 or math.min(30, (t - 18) * 4) end)
 check(string.format('gets loose after 18 s: free again %.1f s later', (r.free or 99) - 18), r.free and r.free - 18 < 4 and not r.done)
 r = drive(60, function(t) return t % 2 < 1 and 1.5 or -1.5 end)
-check(string.format('rocks back and forth: given up on after %.0f s', r.done or 99), r.done and r.done > 20 and r.done < 36)
+check(string.format('rocks back and forth: given up on after %.0f s', r.done or 99), r.done and r.done > 26 and r.done < 42)
 r = drive(90, function() return 7 end, 7)
 check(string.format('drives in circles: given up on after %.0f s', r.done or 99), r.done and r.done < 75)
 r = drive(60, function() return 25 end)

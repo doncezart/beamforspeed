@@ -9,7 +9,7 @@ local sqrt, abs, min, max = math.sqrt, math.abs, math.min, math.max
 
 local WINDOW = 10      -- s, how far back it looks
 local STRUGGLING = 8   -- s of bad progress before the others stop counting on it
-local FINISHED = 25    -- s of bad progress before it is given up on
+local FINISHED = 34    -- s of bad progress before it is given up on
 local FINISHED_BROKEN = 6 -- the same for a car that lost a wheel or its engine
 local STUCK = 1.7      -- after that, a car that does not move at all is given up on so much faster
 local LAME, LAME_OUT = 3, 8 -- s that a car does not get any faster although nothing is in its way: the others go past it / it is out

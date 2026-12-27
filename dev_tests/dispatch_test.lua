@@ -219,9 +219,9 @@ do
   check('the new ones are met', seen.custom and seen.widebody and seen.crewcab and seen.extcab and seen.offroader and seen.super and seen.fast and seen.coupe and seen.muscle and seen.unmarked)
   local ok, used = true, {} for i = 1, dispatch.SEATS do local name = dispatch.nameOf(i) if used[name] or dispatch.seatOf(name) ~= i then ok = false end used[name] = true end check('names for all 14 seats, up to ' .. dispatch.nameOf(14), ok and dispatch.nameOf(14) == 'Delta 2' and dispatch.nameOf(12) == 'Charlie 4')
   do local l, W = made(8, 467, 1) check('8 GB: all 17, and whoever asks again gets no more', #l == 17 and #W.desk:garage(10, 10) == 0) end
-  do -- the computer cannot keep up: fewer at once, but never less than eight at heat 10
-    local _, W = made(8, 467, 1); W.S.heat.level = 10; local all = W.desk:most(); W.S.fewer = 2; local two = W.desk:most(); W.S.fewer = 9; local least = W.desk:most(); W.S.fewer = nil
-    check(string.format('thinned out: %d, %d, at least %d at once', all, two, least), all == 14 and two == 12 and least == 8 and W.desk:most() == 14)
+  do -- never more than ten awake, and fewer when the computer cannot keep up
+    local _, W = made(8, 467, 1); W.S.heat.level = 10; local all = W.desk:most(); W.S.fewer = 8; local two = W.desk:most(); W.S.fewer = 5; local least = W.desk:most(); W.S.fewer = nil
+    check(string.format('thinned out: %d, %d, at least %d at once', all, two, least), all == 10 and two == 8 and least == 5 and W.desk:most() == 10)
   end
   -- when it is serious the weak ones stay at home
   local _, W = made(6, 467, 3); local weak = 0
